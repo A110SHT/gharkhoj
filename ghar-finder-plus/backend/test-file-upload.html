@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>File Upload Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .upload-section {
+            border: 2px dashed #ccc;
+            padding: 20px;
+            margin: 20px 0;
+            text-align: center;
+        }
+        .form-group {
+            margin: 15px 0;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        input, select, button {
+            padding: 10px;
+            margin: 5px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            cursor: pointer;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        .result {
+            margin: 20px 0;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        .success {
+            background-color: #d4edda;
+            border: 1px solid #c3e6cb;
+            color: #155724;
+        }
+        .error {
+            background-color: #f8d7da;
+            border: 1px solid #f5c6cb;
+            color: #721c24;
+        }
+    </style>
+</head>
+<body>
+    <h1>GharKhoj File Upload Test</h1>
+    
+    <div class="upload-section">
+        <h2>Upload Property Images</h2>
+        <form id="uploadForm">
+            <div class="form-group">
+                <label for="propertyId">Property ID:</label>
+                <input type="text" id="propertyId" name="propertyId" placeholder="Enter property GUID" required>
+            </div>
+            
+            <div class="form-group">
+                <label for="files">Select Images:</label>
+                <input type="file" id="files" name="files" multiple accept="image/*" required>
+            </div>
+            
+            <button type="submit">Upload Images</button>
+        </form>
+    </div>
+
+    <div class="upload-section">
+        <h2>Delete Property Image</h2>
+        <form id="deleteForm">
+            <div class="form-group">
+                <label for="deletePropertyId">Property ID:</label>
+                <input type="text" id="deletePropertyId" name="propertyId" placeholder="Enter property GUID" required>
+            </div>
+            
+            <div class="form-group">
+                <label for="fileName">File Name:</label>
+                <input type="text" id="fileName" name="fileName" placeholder="Enter file name to delete" required>
+            </div>
+            
+            <button type="submit">Delete Image</button>
+        </form>
+    </div>
+
+    <div id="result"></div>
+
+    <script>
+        const API_BASE_URL = 'https://localhost:7001/api';
+
+        document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const propertyId = document.getElementById('propertyId').value;
+            const files = document.getElementById('files').files;
+            
+            if (!files.length) {
+                showResult('Please select at least one file', 'error');
+                return;
+            }
+
+            const formData = new FormData();
+            for (let i = 0; i < files.length; i++) {
+                formData.append('files', files[i]);
+            }
+
+            try {
+                showResult('Uploading files...', 'success');
+                
+                const response = await fetch(`${API_BASE_URL}/properties/${propertyId}/images`, {
+                    method: 'POST',
+                    body: formData,
+                    headers: {
+                        // Note: Don't set Content-Type header for FormData, browser will set it automatically
+                    }
+                });
+
+                const result = await response.json();
+                
+                if (response.ok) {
+                    showResult(`Upload successful! Uploaded ${result.uploadedFiles?.length || 0} files.`, 'success');
+                } else {
+                    showResult(`Upload failed: ${result.message || 'Unknown error'}`, 'error');
+                }
+            } catch (error) {
+                showResult(`Upload error: ${error.message}`, 'error');
+            }
+        });
+
+        document.getElementById('deleteForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const propertyId = document.getElementById('deletePropertyId').value;
+            const fileName = document.getElementById('fileName').value;
+
+            try {
+                showResult('Deleting file...', 'success');
+                
+                const response = await fetch(`${API_BASE_URL}/properties/${propertyId}/images/${encodeURIComponent(fileName)}`, {
+                    method: 'DELETE'
+                });
+
+                const result = await response.json();
+                
+                if (response.ok) {
+                    showResult('File deleted successfully!', 'success');
+                } else {
+                    showResult(`Delete failed: ${result.message || 'Unknown error'}`, 'error');
+                }
+            } catch (error) {
+                showResult(`Delete error: ${error.message}`, 'error');
+            }
+        });
+
+        function showResult(message, type) {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = `<div class="result ${type}">${message}</div>`;
+        }
+    </script>
+</body>
+</html>

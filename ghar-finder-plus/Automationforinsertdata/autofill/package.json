@@ -1,0 +1,16 @@
+{
+  "name": "ghar-autofill",
+  "version": "0.1.0",
+  "description": "Automated form filler for Ghar Khoj add-property page (Playwright)",
+  "main": "autofill.js",
+  "scripts": {
+    "start": "node autofill.js",
+    "install-browsers": "npx playwright install --with-deps"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "playwright": "^1.35.0"
+  }
+}
