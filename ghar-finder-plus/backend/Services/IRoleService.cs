@@ -6,5 +6,7 @@ namespace GharKhoj.Api.Services
     {
         IReadOnlyCollection<string> GetAllowedRoles();
         bool IsValidRole(string? role);
+        bool AddAllowedRole(string role);
+        bool RemoveAllowedRole(string role);
     }
 }

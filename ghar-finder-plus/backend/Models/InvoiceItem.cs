@@ -3,10 +3,9 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace GharKhoj.Api.Models
 {
-    public class InvoiceItem
+    public class InvoiceItem : BaseEntity
     {
-        [Key]
-        public Guid Id { get; set; }
+        
 
         [Required]
         public Guid InvoiceId { get; set; }
@@ -29,7 +28,7 @@ namespace GharKhoj.Api.Models
         [MaxLength(50)]
         public string? Category { get; set; }
 
-        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+        // BaseEntity provides CreatedAt/UpdatedAt and audit fields
 
         // Navigation properties
         [ForeignKey("InvoiceId")]

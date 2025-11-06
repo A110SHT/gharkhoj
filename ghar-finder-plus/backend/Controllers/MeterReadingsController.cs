@@ -23,7 +23,7 @@ namespace GharKhoj.Api.Controllers
         }
 
         [HttpGet]
-        [Authorize(Policy = "LandlordOrAdmin")]
+        [Authorize]
         [SwaggerOperation(Summary = "Get meter readings", Description = "Retrieve meter readings with pagination and optional filters")]
         [SwaggerResponse(200, "Meter readings retrieved", typeof(MeterReadingListDto))]
         public async Task<IActionResult> GetMeterReadings(
@@ -42,7 +42,7 @@ namespace GharKhoj.Api.Controllers
         }
 
         [HttpGet("me")]
-        [Authorize(Policy = "TenantOrAdmin")]
+        [Authorize]
         [SwaggerOperation(Summary = "Get my meter readings", Description = "Retrieve meter readings for the logged-in tenant")]
         [SwaggerResponse(200, "Meter readings retrieved", typeof(MeterReadingListDto))]
         public async Task<IActionResult> GetMyMeterReadings([FromQuery] int page = 1, [FromQuery] int pageSize = 10)
@@ -53,7 +53,7 @@ namespace GharKhoj.Api.Controllers
         }
 
         [HttpGet("{id}")]
-        [Authorize(Policy = "LandlordOrAdmin")]
+        [Authorize]
         [SwaggerOperation(Summary = "Get meter reading by ID", Description = "Retrieve a specific meter reading record")]
         [SwaggerResponse(200, "Meter reading retrieved", typeof(MeterReadingDto))]
         [SwaggerResponse(404, "Meter reading not found")]
@@ -64,7 +64,7 @@ namespace GharKhoj.Api.Controllers
         }
 
         [HttpGet("property/{propertyId}")]
-        [Authorize(Policy = "LandlordOrAdmin")]
+        [Authorize]
         [SwaggerOperation(Summary = "Get meter readings by property", Description = "Retrieve meter readings for a property")]
         [SwaggerResponse(200, "Meter readings retrieved", typeof(MeterReadingListDto))]
         public async Task<IActionResult> GetMeterReadingsByProperty(Guid propertyId, [FromQuery] int page = 1, [FromQuery] int pageSize = 10)
@@ -76,7 +76,7 @@ namespace GharKhoj.Api.Controllers
         }
 
         [HttpPost]
-        [Authorize(Policy = "LandlordOrAdmin")]
+        [Authorize]
         [SwaggerOperation(Summary = "Create meter reading", Description = "Create a new meter reading record")]
         [SwaggerResponse(201, "Meter reading created", typeof(MeterReadingDto))]
         public async Task<IActionResult> CreateMeterReading(CreateMeterReadingDto dto)
@@ -91,7 +91,7 @@ namespace GharKhoj.Api.Controllers
         }
 
         [HttpDelete("{id}")]
-        [Authorize(Policy = "LandlordOrAdmin")]
+        [Authorize]
         [SwaggerOperation(Summary = "Delete meter reading", Description = "Delete a meter reading record")]
         [SwaggerResponse(204, "Meter reading deleted")]
         public async Task<IActionResult> DeleteMeterReading(Guid id)

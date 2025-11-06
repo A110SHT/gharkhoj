@@ -17,6 +17,8 @@ namespace GharKhoj.Api.DTOs
         public string? Country { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
+        // Added to expose email verification status in API responses
+        public bool IsVerified { get; set; }
         public List<string> Roles { get; set; } = new List<string>();
     }
 
@@ -32,6 +34,7 @@ namespace GharKhoj.Api.DTOs
         public string? PostalCode { get; set; }
         public string? Country { get; set; }
         public List<string> Roles { get; set; } = new List<string>();
+        public bool IsVerified { get; set; }
     }
 
     public class UpdateUserDto
@@ -45,6 +48,7 @@ namespace GharKhoj.Api.DTOs
         public string? State { get; set; }
         public string? PostalCode { get; set; }
         public string? Country { get; set; }
+        public bool? IsVerified { get; set; }
     }
 
     public class AssignRoleDto

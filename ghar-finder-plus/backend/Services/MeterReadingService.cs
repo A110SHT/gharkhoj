@@ -339,10 +339,13 @@ namespace GharKhoj.Api.Services
                     return Result<bool>.Fail($"Meter reading with ID {id} not found", 404);
                 }
 
-                _context.MeterReadings.Remove(mr);
+                mr.IsDeleted = true;
+                mr.IsActive = false;
+                mr.DeletedOn = DateTime.UtcNow;
+                mr.DeletedBy = currentUserId;
                 await _context.SaveChangesAsync();
 
-                await _auditService.LogUserActionAsync(currentUserId, null, "DELETE", $"MeterReading {id} deleted", clientIp);
+                await _auditService.LogUserActionAsync(currentUserId, null, "DELETE", $"MeterReading {id} soft-deleted", clientIp);
 
                 return Result<bool>.Ok(true, 204);
             }

@@ -39,9 +39,9 @@ const Signup = () => {
       setRolesLoading(true);
       setRolesError('');
       try {
-        const roles = await api.roles.getAllowed();
+        const roles = await api.roles.getPublic();
         setAvailableRoles(roles);
-        // If current role not in allowed, default to first or Tenant
+        // If current role not in public list, default to first or Tenant
         if (!roles.includes(formData.role)) {
           setFormData(prev => ({ ...prev, role: roles.includes('Tenant') ? 'Tenant' : (roles[0] || prev.role) }));
         }

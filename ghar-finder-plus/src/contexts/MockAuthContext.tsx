@@ -143,3 +143,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
+
+const normalizeRole = (role?: string | null) => {
+  if (!role) return null;
+  const r = role.trim();
+  const lower = r.toLowerCase();
+  if (lower === 'admin') return 'Admin';
+  if (lower === 'superadmin') return 'Admin';
+  if (lower === 'tenant') return 'Tenant';
+  if (lower === 'landlord' || lower === 'owner') return 'Landlord';
+  if (lower === 'agent') return 'Agent';
+  return r.charAt(0).toUpperCase() + r.slice(1).toLowerCase();
+};

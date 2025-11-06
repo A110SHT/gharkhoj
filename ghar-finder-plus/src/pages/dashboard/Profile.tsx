@@ -1,5 +1,4 @@
 import React, { useRef, useState } from 'react';
-import DashboardLayout from '@/components/DashboardLayout';
 import RoleGuard from '@/components/RoleGuard';
 import PageHeader from '@/components/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,6 +10,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/contexts/AuthContext';
 import { api, UpdateUserRequest } from '@/services/api';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Camera, Save, Phone, Mail, MapPin, User } from 'lucide-react';
 
 const Profile = () => {
@@ -18,6 +18,7 @@ const Profile = () => {
   const [isEditing, setIsEditing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string>(user?.avatarUrl || '');
+  const [propertyTypeOptions, setPropertyTypeOptions] = useState<string[]>([]);
   const [formData, setFormData] = useState({
     name: user?.fullName || '',
     email: user?.email || '',
@@ -58,6 +59,23 @@ const Profile = () => {
     };
 
     loadProfile();
+  }, []);
+
+  // Load property types from centralized dropdowns for tenant preference
+  React.useEffect(() => {
+    let active = true;
+    const loadDropdowns = async () => {
+      try {
+        const dd = await api.settings.getDropdowns();
+        if (!active) return;
+        const types = (dd?.propertyTypes ?? dd?.groups?.['Property Types'] ?? []) as string[];
+        setPropertyTypeOptions(types && types.length > 0 ? types : ['Apartment','Villa','Studio','Penthouse']);
+      } catch (err) {
+        setPropertyTypeOptions(['Apartment','Villa','Studio','Penthouse']);
+      }
+    };
+    loadDropdowns();
+    return () => { active = false; };
   }, []);
 
   const handleSave = async () => {
@@ -141,8 +159,7 @@ const Profile = () => {
   };
 
   return (
-    <DashboardLayout>
-      <RoleGuard allowedRoles={['Admin', 'Landlord', 'Tenant']}>
+    <RoleGuard allowedRoles={['Admin', 'Landlord', 'Tenant']}>
         <div className="space-y-6">
         <PageHeader 
           title="Profile"
@@ -350,11 +367,32 @@ const Profile = () => {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="space-y-2">
                   <Label>Preferred Property Type</Label>
-                  <Input
-                    value={formData.preferences.propertyType}
-                    disabled={!isEditing}
-                    placeholder="e.g., Apartment, Villa"
-                  />
+                  {isEditing ? (
+                    <Select
+                      value={formData.preferences.propertyType}
+                      onValueChange={(val) =>
+                        setFormData(prev => ({
+                          ...prev,
+                          preferences: { ...prev.preferences, propertyType: val }
+                        }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select property type" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {propertyTypeOptions.map((t) => (
+                          <SelectItem key={t} value={t}>{t}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <Input
+                      value={formData.preferences.propertyType}
+                      disabled
+                      placeholder="e.g., Apartment, Villa"
+                    />
+                  )}
                 </div>
                 
                 <div className="space-y-2">
@@ -423,7 +461,6 @@ const Profile = () => {
         </div>
       </div>
       </RoleGuard>
-    </DashboardLayout>
   );
 };
 

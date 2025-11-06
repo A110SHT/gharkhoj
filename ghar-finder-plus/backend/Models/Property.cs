@@ -3,10 +3,9 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace GharKhoj.Api.Models
 {
-    public class Property
+    public class Property : BaseEntity
     {
-        [Key]
-        public Guid Id { get; set; }
+        
 
         [Required]
         [MaxLength(255)]
@@ -56,6 +55,7 @@ namespace GharKhoj.Api.Models
         [MaxLength(20)]
         public string RentalScope { get; set; } = "full_house"; // 'full_house' or 'units'
 
+        public string? DisplayImage { get; set; }
         public string[]? Images { get; set; }
 
         public string[]? Amenities { get; set; }
@@ -76,8 +76,7 @@ namespace GharKhoj.Api.Models
         [Required]
         public Guid OwnerId { get; set; }
 
-        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-        public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+        // BaseEntity provides CreatedAt/UpdatedAt and audit fields
 
         // Navigation properties
         [ForeignKey("OwnerId")]
@@ -88,5 +87,6 @@ namespace GharKhoj.Api.Models
         public virtual ICollection<UsageHistory> UsageHistories { get; set; } = new List<UsageHistory>();
         public virtual ICollection<MeterReading> MeterReadings { get; set; } = new List<MeterReading>();
         public virtual ICollection<TenantLinkRequest> TenantLinkRequests { get; set; } = new List<TenantLinkRequest>();
+        public virtual ICollection<SavedProperty> SavedProperties { get; set; } = new List<SavedProperty>();
     }
 }

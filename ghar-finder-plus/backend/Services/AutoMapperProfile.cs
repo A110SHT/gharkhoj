@@ -10,7 +10,8 @@ namespace GharKhoj.Api.Services
         {
             // User mappings
             CreateMap<User, UserDto>()
-            .ForMember(dest => dest.Roles, opt => opt.MapFrom(src => src.UserRoles.Select(ur => ur.Role)));
+            .ForMember(dest => dest.Roles, opt => opt.MapFrom(src => src.UserRoles.Select(ur => ur.Role)))
+            .ForMember(dest => dest.IsVerified, opt => opt.MapFrom(src => src.IsEmailVerified));
             
             CreateMap<CreateUserDto, User>()
                 .ForMember(dest => dest.Id, opt => opt.MapFrom(src => Guid.NewGuid()))
@@ -141,6 +142,15 @@ namespace GharKhoj.Api.Services
             CreateMap<UpdateSettingDto, Setting>()
                 .ForMember(dest => dest.UpdatedAt, opt => opt.MapFrom(src => DateTime.UtcNow))
                 .ForAllMembers(opts => opts.Condition((src, dest, srcMember) => srcMember != null));
+
+            // Saved Property mappings
+            CreateMap<SavedProperty, SavedPropertyDto>()
+                .ForMember(dest => dest.Property, opt => opt.MapFrom(src => src.Property))
+                .ForMember(dest => dest.SavedAt, opt => opt.MapFrom(src => src.CreatedAt));
+
+            CreateMap<CreateSavedPropertyDto, SavedProperty>()
+                .ForMember(dest => dest.Id, opt => opt.MapFrom(src => Guid.NewGuid()))
+                .ForMember(dest => dest.CreatedAt, opt => opt.MapFrom(src => DateTime.UtcNow));
         }
 
         private static string GenerateInvoiceNumber()

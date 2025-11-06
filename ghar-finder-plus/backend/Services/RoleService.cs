@@ -23,5 +23,19 @@ namespace GharKhoj.Api.Services
             if (string.IsNullOrWhiteSpace(role)) return false;
             return _allowedRoles.Contains(role);
         }
+
+        // Add dynamic role to allowed set
+        public bool AddAllowedRole(string role)
+        {
+            if (string.IsNullOrWhiteSpace(role)) return false;
+            return _allowedRoles.Add(role.Trim());
+        }
+
+        // Remove role from allowed set
+        public bool RemoveAllowedRole(string role)
+        {
+            if (string.IsNullOrWhiteSpace(role)) return false;
+            return _allowedRoles.Remove(role.Trim());
+        }
     }
 }

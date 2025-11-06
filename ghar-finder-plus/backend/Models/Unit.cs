@@ -3,10 +3,9 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace GharKhoj.Api.Models
 {
-    public class Unit
+    public class Unit : BaseEntity
     {
-        [Key]
-        public Guid Id { get; set; }
+        
 
         [Required]
         public Guid FloorId { get; set; }

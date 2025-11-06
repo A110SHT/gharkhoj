@@ -17,6 +17,7 @@ namespace GharKhoj.Api.DTOs
         public string? PropertyType { get; set; }
         public string? Status { get; set; }
         public string RentalScope { get; set; } = "full_house";
+        public string? DisplayImage { get; set; }
         public string[]? Images { get; set; }
         public string[]? Amenities { get; set; }
         public double? Latitude { get; set; }
@@ -45,6 +46,7 @@ namespace GharKhoj.Api.DTOs
         public int Bathrooms { get; set; }
         public int SquareFeet { get; set; }
         public string? PropertyType { get; set; }
+        public string? DisplayImage { get; set; }
         public string[]? Images { get; set; }
         public string[]? Amenities { get; set; }
         public string RentalScope { get; set; } = "full_house";
@@ -72,6 +74,7 @@ namespace GharKhoj.Api.DTOs
         public int? SquareFeet { get; set; }
         public string? PropertyType { get; set; }
         public string? Status { get; set; }
+        public string? DisplayImage { get; set; }
         public string[]? Images { get; set; }
         public string[]? Amenities { get; set; }
         public string? RentalScope { get; set; }

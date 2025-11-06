@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -9,37 +9,108 @@ import {
   MapPin,
   ArrowRight
 } from 'lucide-react';
+import { api } from '@/services/api';
+
+type CategoryItem = {
+  id: string;
+  title: string;
+  description: string;
+  icon: React.ComponentType<{ className?: string }>;
+  count: number;
+  image: string;
+  link: string;
+};
 
 const PropertyCategories = () => {
-  const categories = [
-    {
-      id: 'rooms',
-      title: 'Single Rooms',
-      description: 'Perfect for students and working professionals',
-      icon: Hotel,
-      count: '2,500+',
-      image: 'https://images.unsplash.com/photo-1586023492125-27b2c045efd7?w=400&h=300&fit=crop',
-      link: '/properties?type=room'
-    },
-    {
-      id: 'flats',
-      title: '1-2 BHK Flats',
-      description: 'Comfortable apartments for couples and small families',
-      icon: Home,
-      count: '1,800+',
-      image: 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=400&h=300&fit=crop',
-      link: '/properties?type=flat'
-    },
-    {
-      id: 'villas',
-      title: '3+ BHK Houses',
-      description: 'Spacious homes for large families',
-      icon: Building,
-      count: '950+',
-      image: 'https://images.unsplash.com/photo-1564013799919-ab600027ffc6?w=400&h=300&fit=crop',
-      link: '/properties?type=house'
-    }
-  ];
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(false);
+
+  useEffect(() => {
+    let active = true;
+    const fetchCategories = async () => {
+      try {
+        setLoading(true);
+        const dd = await api.settings.getDropdowns();
+        const typesRaw = (dd?.propertyTypes ?? dd?.groups?.['Property Types'] ?? []) as string[];
+        const types = (typesRaw && typesRaw.length > 0 ? typesRaw : ['Room', 'Apartment', 'House']).slice(0, 3);
+
+        const imageForType = (t: string) => {
+          const k = String(t).toLowerCase();
+          if (/room|studio|single/.test(k)) return 'https://images.unsplash.com/photo-1586023492125-27b2c045efd7?w=400&h=300&fit=crop';
+          if (/apartment|flat/.test(k)) return 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=400&h=300&fit=crop';
+          if (/house|villa|bungalow/.test(k)) return 'https://images.unsplash.com/photo-1564013799919-ab600027ffc6?w=400&h=300&fit=crop';
+          return '/placeholder.svg';
+        };
+
+        const iconForType = (t: string) => {
+          const k = String(t).toLowerCase();
+          if (/room|studio|single/.test(k)) return Hotel;
+          if (/apartment|flat/.test(k)) return Home;
+          if (/house|villa|bungalow/.test(k)) return Building;
+          return Home;
+        };
+
+        const summary = await api.home.getSummary();
+        const typeCounts = summary?.types ?? {};
+        const results = types.map((t) => ({
+          id: t.toLowerCase().replace(/\s+/g, '-'),
+          title: t,
+          description: `Browse ${t.toLowerCase()} listings from trusted owners and agencies`,
+          icon: iconForType(t),
+          count: Number(typeCounts?.[t] ?? 0),
+          image: imageForType(t),
+          link: `/properties?propertyTypes=${encodeURIComponent(t)}`,
+        } as CategoryItem));
+
+        if (!active) return;
+        setCategories(results);
+      } catch (err) {
+        if (!active) return;
+        // Fallback static items if dynamic load fails
+        setCategories([
+          {
+            id: 'room',
+            title: 'Room',
+            description: 'Perfect for students and working professionals',
+            icon: Hotel,
+            count: 0,
+            image: 'https://images.unsplash.com/photo-1586023492125-27b2c045efd7?w=400&h=300&fit=crop',
+            link: '/properties?propertyTypes=Room',
+          },
+          {
+            id: 'apartment',
+            title: 'Apartment',
+            description: 'Comfortable flats for couples and small families',
+            icon: Home,
+            count: 0,
+            image: 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=400&h=300&fit=crop',
+            link: '/properties?propertyTypes=Apartment',
+          },
+          {
+            id: 'house',
+            title: 'House',
+            description: 'Spacious homes for large families',
+            icon: Building,
+            count: 0,
+            image: 'https://images.unsplash.com/photo-1564013799919-ab600027ffc6?w=400&h=300&fit=crop',
+            link: '/properties?propertyTypes=House',
+          },
+        ]);
+      } finally {
+        setLoading(false);
+      }
+    };
+    const defer = (cb: () => void) => {
+      const w = window as any;
+      if (typeof w.requestIdleCallback === 'function') {
+        w.requestIdleCallback(cb);
+      } else {
+        setTimeout(cb, 0);
+      }
+    };
+    defer(fetchCategories);
+    return () => { active = false; };
+  }, []);
 
   return (
     <section className="py-16 bg-background">
@@ -68,7 +139,7 @@ const PropertyCategories = () => {
                   <div className="absolute bottom-4 left-4 text-white">
                     <div className="flex items-center gap-2 mb-2">
                       <IconComponent className="w-6 h-6" />
-                      <span className="text-2xl font-bold">{category.count}</span>
+                      <span className="text-2xl font-bold">{new Intl.NumberFormat('en-IN').format(category.count)}+</span>
                     </div>
                     <p className="text-sm opacity-90">Available Properties</p>
                   </div>

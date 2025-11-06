@@ -2,7 +2,6 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '@/hooks/use-toast';
 import api, { CreatePropertyRequest } from '@/services/api';
-import DashboardLayout from '@/components/DashboardLayout';
 import RoleGuard from '@/components/RoleGuard';
 import PageHeader from '@/components/PageHeader';
 import PropertyForm, { PropertyFormData } from '@/components/PropertyForm';
@@ -10,6 +9,13 @@ import PropertyForm, { PropertyFormData } from '@/components/PropertyForm';
 const AddProperty = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const normalizeRentalScope = (s: string): 'full_house' | 'units' => {
+    const t = (s || '').trim().toLowerCase();
+    if (t === 'full_house' || t === 'full house' || t === 'house' || t === 'entire place') return 'full_house';
+    if (t === 'units' || t === 'unit') return 'units';
+    if (/(unit|room|shared|office|commercial|floor|space)/i.test(s)) return 'units';
+    return 'full_house';
+  };
   const handleSubmit = async (data: PropertyFormData) => {
     try {
       const city = data.city.trim();
@@ -45,8 +51,9 @@ const AddProperty = () => {
         services: services.length ? services : undefined,
       };
 
+      const scope = normalizeRentalScope(data.rentalScope);
       let created;
-      if (data.rentalScope === 'units') {
+      if (scope === 'units') {
         const floors = (data.floors || [])
           .map((f) => ({
             floorNumber: Number(f.floorNumber ?? 0),
@@ -64,14 +71,14 @@ const AddProperty = () => {
           .filter((f) => (f.units || []).length > 0);
 
         const payloadUnits: CreatePropertyRequest = {
-          rentalScope: 'units',
+          rentalScope: scope,
           ...common,
           floors,
         };
         created = await api.properties.create(payloadUnits);
       } else {
         const payloadFull: CreatePropertyRequest = {
-          rentalScope: 'full_house',
+          rentalScope: scope,
           ...common,
           price: price > 0 ? price : undefined,
           bedrooms: bedrooms >= 0 ? bedrooms : undefined,
@@ -86,11 +93,21 @@ const AddProperty = () => {
       if (data.images?.length) filesToUpload.push(...data.images);
 
       if (filesToUpload.length) {
-        await api.properties.uploadImages(created.id, filesToUpload);
+        const uploadedUrls = await api.properties.uploadImages(created.id, filesToUpload);
+        // If a display image was provided, set it explicitly using the uploaded file name
+        if (data.displayImage && uploadedUrls.length > 0) {
+          const displayUrl = uploadedUrls[0];
+          const displayFileName = displayUrl.split('/').pop() || displayUrl;
+          try {
+            await api.properties.update(created.id, { displayImage: displayFileName });
+          } catch (e) {
+            console.warn('Failed to set display image on create, continuing.', e);
+          }
+        }
       }
 
       // For units scope: upload unit photos per unit, then update floors with image file names and optional status
-      if (data.rentalScope === 'units') {
+      if (scope === 'units') {
         const floorsWithImages: any[] = [];
         for (const f of (data.floors || [])) {
           const unitsWithImages: any[] = [];
@@ -143,8 +160,7 @@ const AddProperty = () => {
   };
 
   return (
-    <DashboardLayout>
-      <RoleGuard allowedRoles={['Admin', 'Landlord', 'Agent']}>
+    <RoleGuard allowedRoles={['Admin', 'Landlord', 'Agent']}>
       <div className="space-y-6 pb-6">
         <PageHeader 
           title="Add Property" 
@@ -158,8 +174,7 @@ const AddProperty = () => {
           onCancel={() => navigate(-1)}
         />
       </div>
-      </RoleGuard>
-    </DashboardLayout>
+    </RoleGuard>
   );
 };
 

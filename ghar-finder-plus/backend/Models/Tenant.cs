@@ -3,10 +3,9 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace GharKhoj.Api.Models
 {
-    public class Tenant
+    public class Tenant : BaseEntity
     {
-        [Key]
-        public Guid Id { get; set; }
+        
 
         [Required]
         public Guid PropertyId { get; set; }
@@ -42,8 +41,7 @@ namespace GharKhoj.Api.Models
 
         public string? Notes { get; set; }
 
-        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-        public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+        // BaseEntity provides CreatedAt/UpdatedAt and audit fields
 
         // Navigation properties
         [ForeignKey("PropertyId")]

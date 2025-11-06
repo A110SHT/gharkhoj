@@ -10,10 +10,9 @@ namespace GharKhoj.Api.Models
         Gas
     }
 
-    public class MeterReading
+    public class MeterReading : BaseEntity
     {
-        [Key]
-        public Guid Id { get; set; }
+        
 
         [Required]
         public Guid PropertyId { get; set; }
@@ -45,7 +44,7 @@ namespace GharKhoj.Api.Models
         // Optional association to a floor unit
         public Guid? FloorUnitId { get; set; }
 
-        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+        // BaseEntity provides CreatedAt/UpdatedAt and audit fields
 
         // Navigation properties
         [ForeignKey("PropertyId")]

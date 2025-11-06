@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
-import DashboardLayout from '@/components/DashboardLayout';
 import PageHeader from '@/components/PageHeader';
 import DataTablePro, { ColumnDef, SortDirection } from '@/components/DataTablePro';
 import { Button } from '@/components/ui/button';
@@ -124,7 +123,7 @@ const DataTableDemo: React.FC = () => {
   }, []);
 
   return (
-    <DashboardLayout>
+    <>
       <PageHeader title="Data Table Demo" description="Reusable component preview" />
       <div className="mt-4">
         {loading ? (
@@ -167,7 +166,7 @@ const DataTableDemo: React.FC = () => {
           </>
         )}
       </div>
-    </DashboardLayout>
+    </>
   );
 };
 

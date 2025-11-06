@@ -12,6 +12,8 @@ namespace GharKhoj.Api.Services
         Task<Result<bool>> DeleteInvoiceAsync(Guid id, Guid currentUserId, string clientIp);
         Task<Result<InvoiceListDto>> GetInvoicesByPropertyAsync(Guid propertyId, int page, int pageSize);
         Task<Result<InvoiceListDto>> GetInvoicesByTenantAsync(Guid tenantId, int page, int pageSize);
+        Task<Result<InvoiceListDto>> GetInvoicesByIssuerAsync(Guid issuerUserId, int page, int pageSize);
+        Task<Result<InvoiceListDto>> GetInvoicesForUserAsync(Guid userId, int page, int pageSize);
         // Bulk creation
         Task<Result<BulkCreateResultDto>> BulkCreateInvoicesAsync(BulkCreateInvoicesDto dto, Guid currentUserId, string clientIp);
     }

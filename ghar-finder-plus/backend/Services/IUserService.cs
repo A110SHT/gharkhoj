@@ -15,5 +15,7 @@ namespace GharKhoj.Api.Services
         Task<Result<object>> AssignRoleAsync(AssignRoleDto assignRoleDto, Guid adminUserId);
         Task<Result<object>> RemoveRoleAsync(Guid userId, string role, Guid adminUserId);
         Task<Result<object>> ChangePasswordAsync(Guid userId, ChangePasswordDto changePasswordDto, Guid currentUserId, bool isAdmin);
+        // Bulk update roles in a single operation
+        Task<Result<UserDto>> UpdateUserRolesAsync(Guid userId, IEnumerable<string> roles, Guid adminUserId);
     }
 }

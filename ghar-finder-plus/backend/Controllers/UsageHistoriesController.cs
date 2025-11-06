@@ -23,7 +23,7 @@ namespace GharKhoj.Api.Controllers
         }
 
         [HttpGet]
-        [Authorize(Policy = "LandlordOrAdmin")]
+        [Authorize]
         [SwaggerOperation(Summary = "Get usage histories", Description = "Retrieve usage histories with pagination and optional filters")]
         [SwaggerResponse(200, "Usage histories retrieved", typeof(UsageHistoryListDto))]
         public async Task<IActionResult> GetUsageHistories(
@@ -42,7 +42,7 @@ namespace GharKhoj.Api.Controllers
         }
 
         [HttpGet("{id}")]
-        [Authorize(Policy = "LandlordOrAdmin")]
+        [Authorize]
         [SwaggerOperation(Summary = "Get usage history by ID", Description = "Retrieve a specific usage history record")]
         [SwaggerResponse(200, "Usage history retrieved", typeof(UsageHistoryDto))]
         [SwaggerResponse(404, "Usage history not found")]
@@ -53,7 +53,7 @@ namespace GharKhoj.Api.Controllers
         }
 
         [HttpGet("property/{propertyId}")]
-        [Authorize(Policy = "LandlordOrAdmin")]
+        [Authorize]
         [SwaggerOperation(Summary = "Get usage histories by property", Description = "Retrieve usage histories for a property")]
         [SwaggerResponse(200, "Usage histories retrieved", typeof(UsageHistoryListDto))]
         public async Task<IActionResult> GetUsageHistoriesByProperty(Guid propertyId, [FromQuery] int page = 1, [FromQuery] int pageSize = 10)
@@ -65,7 +65,7 @@ namespace GharKhoj.Api.Controllers
         }
 
         [HttpGet("tenant/{tenantId}")]
-        [Authorize(Policy = "LandlordOrAdmin")]
+        [Authorize]
         [SwaggerOperation(Summary = "Get usage histories by tenant", Description = "Retrieve usage histories for a tenant")]
         [SwaggerResponse(200, "Usage histories retrieved", typeof(UsageHistoryListDto))]
         public async Task<IActionResult> GetUsageHistoriesByTenant(Guid tenantId, [FromQuery] int page = 1, [FromQuery] int pageSize = 10)
@@ -77,7 +77,7 @@ namespace GharKhoj.Api.Controllers
         }
 
         [HttpGet("me")]
-        [Authorize(Policy = "TenantOrAdmin")]
+        [Authorize]
         [SwaggerOperation(Summary = "Get my usage histories", Description = "Retrieve usage histories for the current logged-in tenant")]
         [SwaggerResponse(200, "Usage histories retrieved", typeof(UsageHistoryListDto))]
         public async Task<IActionResult> GetMyUsageHistories([FromQuery] int page = 1, [FromQuery] int pageSize = 10)
@@ -92,7 +92,7 @@ namespace GharKhoj.Api.Controllers
         }
 
         [HttpPost]
-        [Authorize(Policy = "LandlordOrAdmin")]
+        [Authorize]
         [SwaggerOperation(Summary = "Create usage history", Description = "Create a new usage history record")]
         [SwaggerResponse(201, "Usage history created", typeof(UsageHistoryDto))]
         public async Task<IActionResult> CreateUsageHistory(CreateUsageHistoryDto dto)
@@ -107,7 +107,7 @@ namespace GharKhoj.Api.Controllers
         }
 
         [HttpDelete("{id}")]
-        [Authorize(Policy = "LandlordOrAdmin")]
+        [Authorize]
         [SwaggerOperation(Summary = "Delete usage history", Description = "Delete a usage history record")]
         [SwaggerResponse(204, "Usage history deleted")]
         public async Task<IActionResult> DeleteUsageHistory(Guid id)

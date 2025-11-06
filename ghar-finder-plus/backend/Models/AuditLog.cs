@@ -7,10 +7,9 @@ namespace GharKhoj.Api.Models
     /// Audit log entity for tracking user actions and system events
     /// </summary>
     [Table("AuditLogs")]
-    public class AuditLog
+    public class AuditLog : BaseEntity
     {
-        [Key]
-        public Guid Id { get; set; } = Guid.NewGuid();
+        
 
         /// <summary>
         /// User who performed the action (null for system events)
@@ -80,7 +79,7 @@ namespace GharKhoj.Api.Models
         /// <summary>
         /// Timestamp when the event occurred
         /// </summary>
-        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+        // BaseEntity provides CreatedAt/UpdatedAt and audit fields
 
         // Navigation properties
         [ForeignKey("UserId")]

@@ -1,13 +1,67 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import BudgetRangeSlider from '@/components/BudgetRangeSlider';
 import { Search, MapPin, Filter } from 'lucide-react';
 import heroImage from '@/assets/hero-property.jpg';
+import MultiSelect, { MultiSelectOption } from '@/components/ui/multi-select';
+import api from '@/services/api';
+import { useNavigate } from 'react-router-dom';
 
 const HeroSection = () => {
+  const navigate = useNavigate();
   const [budgetRange, setBudgetRange] = useState<[number, number]>([5000, 50000]);
+  const [location, setLocation] = useState('');
+  const [propertyTypes, setPropertyTypes] = useState<string[]>([]);
+  const [rentalScopes, setRentalScopes] = useState<string[]>([]);
+  const [amenities, setAmenities] = useState<string[]>([]);
+
+  const [propertyTypeOptions, setPropertyTypeOptions] = useState<MultiSelectOption[]>([]);
+  const [rentalScopeOptions, setRentalScopeOptions] = useState<MultiSelectOption[]>([]);
+  const [amenitiesOptions, setAmenitiesOptions] = useState<MultiSelectOption[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const loadDropdowns = async () => {
+      try {
+        const dd = await api.settings.getDropdowns();
+        if (!active) return;
+        const types = (dd?.propertyTypes ?? dd?.groups?.['Property Types'] ?? []) as string[];
+        setPropertyTypeOptions(types.map(t => ({ value: t, label: t })));
+
+        const scopesRaw = (dd?.rentalScopes ?? dd?.groups?.['Rental Scopes'] ?? []) as string[];
+        const scopeOptions: MultiSelectOption[] = (scopesRaw && scopesRaw.length > 0 ? scopesRaw : ['Full House','Units'])
+          .map(s => String(s).trim())
+          .filter(s => s.length > 0)
+          .reduce<MultiSelectOption[]>((acc, cur) => acc.find(a => a.value === cur) ? acc : [...acc, { value: cur, label: cur }], []);
+        setRentalScopeOptions(scopeOptions);
+
+        const amens = (dd?.amenities ?? dd?.groups?.['Amenities'] ?? []) as string[];
+        setAmenitiesOptions(amens.map(a => ({ value: a, label: a })));
+      } catch (err) {
+        // Fallbacks
+        setPropertyTypeOptions([
+          { value: 'Apartment', label: 'Apartment' },
+          { value: 'Villa', label: 'Villa' },
+          { value: 'Studio', label: 'Studio' },
+          { value: 'Penthouse', label: 'Penthouse' },
+          { value: 'Independent House', label: 'Independent House' },
+        ]);
+        setRentalScopeOptions([
+          { value: 'Full House', label: 'Full House' },
+          { value: 'Units', label: 'Units' },
+        ]);
+        setAmenitiesOptions([
+          { value: 'Furnished', label: 'Furnished' },
+          { value: 'Near Metro', label: 'Near Metro' },
+          { value: 'Pet Friendly', label: 'Pet Friendly' },
+          { value: 'Short Stay', label: 'Short Stay' },
+        ]);
+      }
+    };
+    loadDropdowns();
+    return () => { active = false; };
+  }, []);
 
   return (
     <section className="relative min-h-[80vh] flex items-center justify-center overflow-hidden">
@@ -36,35 +90,42 @@ const HeroSection = () => {
             Discover thousands of properties, rooms, and flats with verified owners and agencies across the city
           </p>
 
-          {/* Search Bar */}
+          {/* Search Bar (mirrors /properties filters) */}
           <div className="bg-white/95 backdrop-blur-sm rounded-xl p-6 shadow-elegant max-w-4xl mx-auto">
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
               {/* Location */}
               <div className="relative">
                 <MapPin className="absolute left-3 top-3 h-5 w-5 text-muted-foreground" />
-                <Input 
-                  placeholder="Enter location..." 
+                <Input
+                  placeholder="Enter location..."
                   className="pl-10 h-12 border-border/20 focus:border-primary"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
                 />
               </div>
 
-              {/* Property Type */}
-              <Select>
-                <SelectTrigger className="h-12 border-border/20 focus:border-primary">
-                  <SelectValue placeholder="Property Type" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="room">Room</SelectItem>
-                  <SelectItem value="1bhk">1 BHK</SelectItem>
-                  <SelectItem value="2bhk">2 BHK</SelectItem>
-                  <SelectItem value="3bhk">3 BHK</SelectItem>
-                  <SelectItem value="house">Full House</SelectItem>
-                  <SelectItem value="building">Building</SelectItem>
-                </SelectContent>
-              </Select>
+              {/* Property Types (Multi) */}
+              <div className="space-y-2">
+                <MultiSelect
+                  options={propertyTypeOptions}
+                  value={propertyTypes}
+                  onChange={setPropertyTypes}
+                  placeholder="Property Types"
+                />
+              </div>
 
-              {/* Budget Range Slider */}
-              <div className="bg-white/95 backdrop-blur-sm p-4 rounded-lg border border-border/20">
+              {/* Rental Scopes (Multi) */}
+              <div className="space-y-2">
+                <MultiSelect
+                  options={rentalScopeOptions}
+                  value={rentalScopes}
+                  onChange={setRentalScopes}
+                  placeholder="Rental Scope"
+                />
+              </div>
+
+              {/* Budget Range */}
+              <div className="space-y-2">
                 <BudgetRangeSlider
                   value={budgetRange}
                   onChange={setBudgetRange}
@@ -74,8 +135,40 @@ const HeroSection = () => {
                 />
               </div>
 
+              {/* Amenities (Multi) */}
+              <div className="space-y-2">
+                <MultiSelect
+                  options={amenitiesOptions}
+                  value={amenities}
+                  onChange={setAmenities}
+                  placeholder="Amenities"
+                />
+              </div>
+
               {/* Search Button */}
-              <Button variant="hero" size="lg" className="h-12 font-semibold">
+              <Button
+                variant="hero"
+                size="lg"
+                className="h-12 font-semibold"
+                onClick={() => {
+                  const params = new URLSearchParams();
+                  const DEFAULT_MIN = 5000;
+                  const DEFAULT_MAX = 50000;
+                  if (location.trim()) params.set('location', location.trim());
+                  if (propertyTypes.length > 0) params.set('propertyTypes', propertyTypes.join(','));
+                  if (rentalScopes.length > 0) params.set('rentalScopes', rentalScopes.join(','));
+                  if (amenities.length > 0) params.set('amenities', amenities.join(','));
+                  if (Array.isArray(budgetRange) && budgetRange.length === 2) {
+                    const [min, max] = budgetRange;
+                    if (min !== DEFAULT_MIN || max !== DEFAULT_MAX) {
+                      params.set('minPrice', String(min));
+                      params.set('maxPrice', String(max));
+                    }
+                  }
+                  const qs = params.toString();
+                  navigate(`/properties${qs ? `?${qs}` : ''}`);
+                }}
+              >
                 <Search className="w-5 h-5 mr-2" />
                 Search Properties
               </Button>

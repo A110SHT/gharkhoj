@@ -393,10 +393,13 @@ namespace GharKhoj.Api.Services
                     return Result<bool>.Fail("Cannot delete invoice that has payments associated with it", 400);
                 }
 
-                _context.Invoices.Remove(invoice);
+                invoice.IsDeleted = true;
+                invoice.IsActive = false;
+                invoice.DeletedOn = DateTime.UtcNow;
+                invoice.DeletedBy = currentUserId;
                 await _context.SaveChangesAsync();
 
-                await _auditService.LogUserActionAsync(currentUserId, null, "DELETE", $"Invoice {invoice.InvoiceNumber} deleted", clientIp);
+                await _auditService.LogUserActionAsync(currentUserId, null, "DELETE", $"Invoice {invoice.InvoiceNumber} soft-deleted", clientIp);
 
                 return Result<bool>.Ok(true, 204);
             }
@@ -483,6 +486,86 @@ namespace GharKhoj.Api.Services
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error retrieving invoices for tenant {TenantId}", tenantId);
+                return Result<InvoiceListDto>.Fail("An error occurred while retrieving invoices", 500);
+            }
+        }
+
+        public async Task<Result<InvoiceListDto>> GetInvoicesByIssuerAsync(Guid issuerUserId, int page, int pageSize)
+        {
+            try
+            {
+                var query = _context.Invoices
+                    .Include(i => i.Property)
+                    .Include(i => i.Tenant)
+                    .Include(i => i.IssuedByUser)
+                    .Include(i => i.InvoiceItems)
+                    .Where(i => i.IssuedBy == issuerUserId);
+
+                var totalCount = await query.CountAsync();
+                var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+
+                var invoices = await query
+                    .OrderByDescending(i => i.CreatedAt)
+                    .Skip((page - 1) * pageSize)
+                    .Take(pageSize)
+                    .ToListAsync();
+
+                var invoiceDtos = _mapper.Map<List<InvoiceDto>>(invoices);
+
+                var result = new InvoiceListDto
+                {
+                    Invoices = invoiceDtos,
+                    TotalCount = totalCount,
+                    PageNumber = page,
+                    PageSize = pageSize,
+                    TotalPages = totalPages
+                };
+
+                return Result<InvoiceListDto>.Ok(result);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error retrieving invoices issued by user {IssuerUserId}", issuerUserId);
+                return Result<InvoiceListDto>.Fail("An error occurred while retrieving invoices", 500);
+            }
+        }
+
+        public async Task<Result<InvoiceListDto>> GetInvoicesForUserAsync(Guid userId, int page, int pageSize)
+        {
+            try
+            {
+                var query = _context.Invoices
+                    .Include(i => i.Property)
+                    .Include(i => i.Tenant)
+                    .Include(i => i.IssuedByUser)
+                    .Include(i => i.InvoiceItems)
+                    .Where(i => i.Tenant.UserId == userId);
+
+                var totalCount = await query.CountAsync();
+                var totalPages = (int)Math.Ceiling((double)totalCount / pageSize);
+
+                var invoices = await query
+                    .OrderByDescending(i => i.CreatedAt)
+                    .Skip((page - 1) * pageSize)
+                    .Take(pageSize)
+                    .ToListAsync();
+
+                var invoiceDtos = _mapper.Map<List<InvoiceDto>>(invoices);
+
+                var result = new InvoiceListDto
+                {
+                    Invoices = invoiceDtos,
+                    TotalCount = totalCount,
+                    PageNumber = page,
+                    PageSize = pageSize,
+                    TotalPages = totalPages
+                };
+
+                return Result<InvoiceListDto>.Ok(result);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error retrieving invoices for user {UserId}", userId);
                 return Result<InvoiceListDto>.Fail("An error occurred while retrieving invoices", 500);
             }
         }

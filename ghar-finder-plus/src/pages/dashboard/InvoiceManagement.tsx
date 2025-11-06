@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import DashboardLayout from '@/components/DashboardLayout';
 import RoleGuard from '@/components/RoleGuard';
 import PageHeader from '@/components/PageHeader';
 import { useAuth } from '@/contexts/AuthContext';
@@ -122,18 +121,9 @@ const [confirmDeleteInvoice, setConfirmDeleteInvoice] = useState<{ open: boolean
 
   const fetchInvoices = async () => {
     try {
-      // If current user is a tenant, only fetch their invoices
-      if ((userRole || '').toLowerCase() === 'tenant') {
-        const me = await api.tenants.getMe();
-        const resp = await api.invoices.getByTenant(me.id, { page: 1, pageSize: 100 });
-        setInvoices(resp.invoices);
-      } else {
-        const response = await api.invoices.getAll({
-          page: 1,
-          pageSize: 100
-        });
-        setInvoices(response.invoices);
-      }
+      // This page shows invoices created/issued by the logged-in user
+      const response = await api.invoices.getMyCreatedInvoices(1, 100);
+      setInvoices(response.invoices);
     } catch (error) {
       console.error('Error fetching invoices:', error);
       throw error;
@@ -218,6 +208,10 @@ const [confirmDeleteInvoice, setConfirmDeleteInvoice] = useState<{ open: boolean
             const prop = await api.properties.getById(me.propertyId);
             setProperties([prop]);
             return [prop];
+          } else if ((userRole || '').toLowerCase() === 'landlord' && user?.id) {
+            const owned = await api.properties.getByOwner(user.id);
+            setProperties(owned);
+            return owned;
           } else {
             const resp = await api.properties.getAll(1, 100);
             setProperties(resp.data);
@@ -417,8 +411,13 @@ const [confirmDeleteInvoice, setConfirmDeleteInvoice] = useState<{ open: boolean
 
   const fetchProperties = async () => {
     try {
-      const resp = await api.properties.getAll(1, 100);
-      setProperties(resp.data);
+      if (userRole === 'Landlord') {
+        const owned = await api.properties.getMine();
+        setProperties(owned);
+      } else {
+        const resp = await api.properties.getAll(1, 100);
+        setProperties(resp.data);
+      }
     } catch (error) {
       console.error('Error fetching properties:', error);
       throw error;
@@ -1170,7 +1169,6 @@ const [confirmDeleteInvoice, setConfirmDeleteInvoice] = useState<{ open: boolean
 
   if ((userRole || '').toLowerCase() === 'tenant') {
     return (
-      <DashboardLayout>
         <RoleGuard allowedRoles={['Tenant']}>
           <div className="space-y-8">
         <PageHeader 
@@ -1601,12 +1599,10 @@ const [confirmDeleteInvoice, setConfirmDeleteInvoice] = useState<{ open: boolean
         </Tabs>
         </div>
         </RoleGuard>
-      </DashboardLayout>
     );
   }
 
   return (
-    <DashboardLayout>
       <RoleGuard allowedRoles={['Admin', 'Landlord']}>
         <div className="space-y-8">
       <PageHeader 
@@ -2509,9 +2505,8 @@ const [confirmDeleteInvoice, setConfirmDeleteInvoice] = useState<{ open: boolean
         onCancel={cancelDeleteAction}
         loading={!!confirmDelete.loading}
       />
-      </div>
+        </div>
       </RoleGuard>
-    </DashboardLayout>
   );
 };
 

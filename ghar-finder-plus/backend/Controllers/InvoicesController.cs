@@ -150,6 +150,46 @@ namespace GharKhoj.Api.Controllers
         }
 
         /// <summary>
+        /// Get invoices received by the current authenticated user (as tenant)
+        /// </summary>
+        [HttpGet("me")]
+        [SwaggerOperation(Summary = "Get my received invoices", Description = "Retrieve invoices for which the current user is the tenant")]
+        [SwaggerResponse(200, "Invoices retrieved successfully", typeof(InvoiceListDto))]
+        public async Task<IActionResult> GetMyInvoices(
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 10)
+        {
+            var currentUserId = User.GetCurrentUserId();
+            if (currentUserId == Guid.Empty)
+            {
+                return Unauthorized("User not authenticated");
+            }
+
+            var result = await _invoiceService.GetInvoicesForUserAsync(currentUserId, page, pageSize);
+            return ApiResponse.CreateResult(this, result);
+        }
+
+        /// <summary>
+        /// Get invoices issued by the current authenticated user
+        /// </summary>
+        [HttpGet("issued-by/me")]
+        [SwaggerOperation(Summary = "Get invoices issued by me", Description = "Retrieve invoices created/issued by the current authenticated user")]
+        [SwaggerResponse(200, "Invoices retrieved successfully", typeof(InvoiceListDto))]
+        public async Task<IActionResult> GetInvoicesIssuedByMe(
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 10)
+        {
+            var currentUserId = User.GetCurrentUserId();
+            if (currentUserId == Guid.Empty)
+            {
+                return Unauthorized("User not authenticated");
+            }
+
+            var result = await _invoiceService.GetInvoicesByIssuerAsync(currentUserId, page, pageSize);
+            return ApiResponse.CreateResult(this, result);
+        }
+
+        /// <summary>
         /// Helper method to get client IP address
         /// </summary>
         private string GetClientIpAddress()

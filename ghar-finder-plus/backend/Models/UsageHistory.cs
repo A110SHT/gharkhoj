@@ -13,10 +13,9 @@ namespace GharKhoj.Api.Models
         Other
     }
 
-    public class UsageHistory
+    public class UsageHistory : BaseEntity
     {
-        [Key]
-        public Guid Id { get; set; }
+        
 
         [Required]
         public Guid PropertyId { get; set; }
@@ -47,9 +46,7 @@ namespace GharKhoj.Api.Models
 
         public string? Description { get; set; }
 
-        public bool IsActive { get; set; } = true;
-
-        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+        // BaseEntity provides IsActive and audit fields
 
         // Navigation properties
         [ForeignKey("PropertyId")]

@@ -25,6 +25,7 @@ const RoleGuard: React.FC<RoleGuardProps> = ({
     const r = role.trim();
     const lower = r.toLowerCase();
     if (lower === 'admin') return 'Admin';
+    if (lower === 'superadmin') return 'Admin';
     if (lower === 'tenant') return 'Tenant';
     if (lower === 'landlord' || lower === 'owner') return 'Landlord';
     if (lower === 'agent') return 'Agent';

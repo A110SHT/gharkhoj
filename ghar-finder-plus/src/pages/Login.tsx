@@ -190,12 +190,6 @@ const Login = () => {
                   <img src="https://developers.google.com/identity/images/g-logo.png" alt="Google" className="w-4 h-4 mr-2" />
                   Continue with Google
                 </Button>
-                <Button variant="outline" className="w-full">
-                  <svg className="w-4 h-4 mr-2" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/>
-                  </svg>
-                  Continue with Facebook
-                </Button>
               </div>
 
               <div className="text-center">
@@ -207,49 +201,6 @@ const Login = () => {
             </CardContent>
           </Card>
 
-          {/* Test Credentials Section */}
-          <Card className="mt-6 border-dashed border-primary/30">
-            <CardHeader>
-              <CardTitle className="text-lg text-center">🧪 Test Credentials</CardTitle>
-              <p className="text-sm text-muted-foreground text-center">Use these credentials to test different user roles</p>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="grid gap-2">
-                <Button 
-                  variant="outline" 
-                  size="sm" 
-                  onClick={() => setFormData({ email: 'admin@test.com', password: 'admin123' })}
-                  className="justify-start text-left"
-                >
-                  <span className="font-medium">Admin:</span> admin@test.com / admin123
-                </Button>
-                <Button 
-                  variant="outline" 
-                  size="sm" 
-                  onClick={() => setFormData({ email: 'landlord@test.com', password: 'landlord123' })}
-                  className="justify-start text-left"
-                >
-                  <span className="font-medium">Landlord:</span> landlord@test.com / landlord123
-                </Button>
-                <Button 
-                  variant="outline" 
-                  size="sm" 
-                  onClick={() => setFormData({ email: 'tenant@test.com', password: 'tenant123' })}
-                  className="justify-start text-left"
-                >
-                  <span className="font-medium">Tenant:</span> tenant@test.com / tenant123
-                </Button>
-                <Button 
-                  variant="outline" 
-                  size="sm" 
-                  onClick={() => setFormData({ email: 'agent@test.com', password: 'agent123' })}
-                  className="justify-start text-left"
-                >
-                  <span className="font-medium">Agent:</span> agent@test.com / agent123
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
         </div>
       </main>
       <Footer />

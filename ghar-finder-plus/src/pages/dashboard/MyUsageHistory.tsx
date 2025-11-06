@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import DashboardLayout from '@/components/DashboardLayout';
 import RoleGuard from '@/components/RoleGuard';
 import PageHeader from '@/components/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -63,8 +62,7 @@ const MyUsageHistory: React.FC = () => {
   }, []);
 
   return (
-    <DashboardLayout>
-      <RoleGuard allowedRoles={["Tenant", "Admin"]}>
+    <RoleGuard allowedRoles={["Tenant", "Admin"]}>
         <div className="space-y-6">
           <PageHeader
             title="My Usage History"
@@ -123,7 +121,6 @@ const MyUsageHistory: React.FC = () => {
           </Card>
         </div>
       </RoleGuard>
-    </DashboardLayout>
   );
 };
 

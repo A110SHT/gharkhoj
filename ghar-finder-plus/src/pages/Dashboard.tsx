@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import DashboardLayout from '@/components/DashboardLayout';
 import PageHeader from '@/components/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -261,11 +260,7 @@ const Dashboard = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveRole]);
 
-  return (
-    <DashboardLayout>
-      {effectiveRole === 'Tenant' ? renderSeekerDashboard() : renderOwnerDashboard()}
-    </DashboardLayout>
-  );
+  return effectiveRole === 'Tenant' ? renderSeekerDashboard() : renderOwnerDashboard();
 };
 
 export default Dashboard;

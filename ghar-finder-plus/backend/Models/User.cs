@@ -11,10 +11,9 @@ namespace GharKhoj.Api.Models
         PendingVerification = 3
     }
 
-    public class User
+    public class User : BaseEntity
     {
-        [Key]
-        public Guid Id { get; set; }
+        
 
         [Required]
         [MaxLength(255)]
@@ -83,8 +82,7 @@ namespace GharKhoj.Api.Models
         public bool IsTwoFactorEnabled { get; set; } = false;
         public string? TwoFactorSecret { get; set; }
 
-        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-        public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+        // BaseEntity provides CreatedAt/UpdatedAt and audit fields
 
         // Navigation properties
         public virtual ICollection<UserRole> UserRoles { get; set; } = new List<UserRole>();
@@ -95,5 +93,6 @@ namespace GharKhoj.Api.Models
         public virtual ICollection<UsageHistory> UsageHistories { get; set; } = new List<UsageHistory>();
         public virtual ICollection<MeterReading> MeterReadings { get; set; } = new List<MeterReading>();
         public virtual ICollection<Setting> Settings { get; set; } = new List<Setting>();
+        public virtual ICollection<SavedProperty> SavedProperties { get; set; } = new List<SavedProperty>();
     }
 }

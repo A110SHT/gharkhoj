@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import DashboardLayout from '@/components/DashboardLayout';
 import RoleGuard from '@/components/RoleGuard';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -109,13 +108,13 @@ const MyProperties = () => {
   };
 
   return (
-    <DashboardLayout>
-      <RoleGuard allowedRoles={['Admin', 'Landlord']}>
-      <div className="space-y-6">
-        <PageHeader
-          title="My Properties"
-          description="Manage your property listings"
-          action={
+    <>
+      <RoleGuard allowedRoles={['Landlord', 'Agent']}>
+        <div className="space-y-6">
+          <PageHeader
+            title="My Properties"
+            description="Manage your property listings"
+            action={
             <Button onClick={() => (window.location.href = '/dashboard/add-property')}>
               <Plus className="mr-2 h-4 w-4" />
               Add Property
@@ -171,7 +170,7 @@ const MyProperties = () => {
               <Card key={property.id} className="overflow-hidden">
                 <div className="aspect-video bg-muted relative">
                   <img 
-                    src={resolveImageUrl(property.images?.[0]) || '/placeholder.svg'} 
+                    src={property.displayImage || resolveImageUrl(property.images?.[0]) || '/placeholder.svg'} 
                     alt={property.title}
                     className="w-full h-full object-cover"
                   />
@@ -258,7 +257,7 @@ const MyProperties = () => {
         onCancel={cancelDeleteAction}
         loading={!!confirmDelete.loading}
       />
-    </DashboardLayout>
+    </>
   );
 };
 

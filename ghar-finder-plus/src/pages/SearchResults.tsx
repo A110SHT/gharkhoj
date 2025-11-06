@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardFooter } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import MultiSelect, { MultiSelectOption } from '@/components/ui/multi-select';
 import { 
   Search, 
   Filter, 
@@ -21,6 +22,7 @@ import {
   List,
   SlidersHorizontal
 } from 'lucide-react';
+import api from '@/services/api';
 
 const SearchResults = () => {
   const [searchParams] = useSearchParams();
@@ -31,6 +33,71 @@ const SearchResults = () => {
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [sortBy, setSortBy] = useState('relevance');
   const [showFilters, setShowFilters] = useState(false);
+  const [selectedType, setSelectedType] = useState<string>(type || '');
+
+  // Property Type options loaded from admin dropdown lists
+  const [propertyTypeOptions, setPropertyTypeOptions] = useState<string[]>([]);
+  const [rentalScopeOptions, setRentalScopeOptions] = useState<MultiSelectOption[]>([]);
+  const [amenitiesOptions, setAmenitiesOptions] = useState<MultiSelectOption[]>([]);
+  const [selectedRentalScope, setSelectedRentalScope] = useState<string>('');
+  const [selectedAmenities, setSelectedAmenities] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
+    const loadDropdowns = async () => {
+      try {
+        const dd = await api.settings.getDropdowns();
+        if (!active) return;
+        const types = (dd?.propertyTypes ?? dd?.groups?.['Property Types'] ?? []) as string[];
+        setPropertyTypeOptions(types && types.length > 0 ? types : ['Apartment','Villa','Studio','Penthouse','Independent House']);
+
+        const scopes = (dd?.rentalScopes ?? dd?.groups?.['Rental Scopes'] ?? []) as string[];
+        const allOptions = (scopes && scopes.length > 0 ? scopes : ['Full House','Units'])
+          .map((s) => String(s).trim())
+          .filter((s) => s.length > 0)
+          .reduce<MultiSelectOption[]>((acc, cur) => {
+            if (acc.find(a => a.value === cur)) return acc;
+            return [...acc, { value: cur, label: cur }];
+          }, []);
+        setRentalScopeOptions(allOptions);
+
+        const amens = (dd?.amenities ?? dd?.groups?.['Amenities'] ?? []) as string[];
+        setAmenitiesOptions(
+          (amens && amens.length > 0
+            ? amens
+            : ['Swimming Pool','Gym','Parking','Security','Garden','Balcony','Air Conditioning','Furnished','Pet Friendly','Elevator','Power Backup','Wi-Fi']
+          ).map(a => ({ value: a, label: a }))
+        );
+      } catch (err) {
+        setPropertyTypeOptions(['Apartment','Villa','Studio','Penthouse','Independent House']);
+        setRentalScopeOptions([
+          { value: 'full_house', label: 'Full House' },
+          { value: 'units', label: 'Units' }
+        ]);
+        setAmenitiesOptions([
+          { value: 'Swimming Pool', label: 'Swimming Pool' },
+          { value: 'Gym', label: 'Gym' },
+          { value: 'Parking', label: 'Parking' },
+          { value: 'Security', label: 'Security' },
+          { value: 'Garden', label: 'Garden' },
+          { value: 'Balcony', label: 'Balcony' },
+          { value: 'Air Conditioning', label: 'Air Conditioning' },
+          { value: 'Furnished', label: 'Furnished' },
+          { value: 'Pet Friendly', label: 'Pet Friendly' },
+          { value: 'Elevator', label: 'Elevator' },
+          { value: 'Power Backup', label: 'Power Backup' },
+          { value: 'Wi-Fi', label: 'Wi-Fi' },
+        ]);
+      }
+    };
+    loadDropdowns();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    // If URL type changes, sync it into local selection
+    setSelectedType(type || '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [type]);
 
   // Mock search results
   const searchResults = [
@@ -203,6 +270,35 @@ const SearchResults = () => {
     </Card>
   );
 
+  // Apply client-side filtering based on selected controls
+  const inferScope = (p: any): 'units' | 'full_house' => (/studio|room/i.test(p.title) ? 'units' : 'full_house');
+  const normalizeSelectedScope = (v: string): 'units' | 'full_house' => {
+    const r = String(v).trim().toLowerCase();
+    const isUnits = /(unit|shared|room|studio|floor|commercial|office|shop)/i.test(r);
+    const isFull = /(full|entire|whole|house|apartment|flat|villa|bungalow)/i.test(r) || r === 'full_house';
+    return isUnits ? 'units' : 'full_house';
+  };
+  const matchesType = (p: any) => {
+    if (!selectedType) return true;
+    const t = selectedType.toLowerCase();
+    return (
+      String(p.title).toLowerCase().includes(t) ||
+      String(p.location).toLowerCase().includes(t) ||
+      String(p.owner).toLowerCase().includes(t)
+    );
+  };
+  const matchesAmenities = (p: any) => {
+    if (!selectedAmenities || selectedAmenities.length === 0) return true;
+    const ams = (p.amenities || []).map((a: string) => a.toLowerCase());
+    return selectedAmenities.some(a => ams.includes(String(a).toLowerCase()));
+  };
+  const matchesScope = (p: any) => {
+    if (!selectedRentalScope) return true;
+    const sel = normalizeSelectedScope(selectedRentalScope);
+    return inferScope(p) === sel;
+  };
+  const filteredResults = searchResults.filter(p => matchesType(p) && matchesAmenities(p) && matchesScope(p));
+
   return (
     <div className="min-h-screen bg-background">
       <Header />
@@ -217,7 +313,7 @@ const SearchResults = () => {
           <div className="flex flex-wrap gap-2 text-sm text-muted-foreground">
             {location && <span>in {location}</span>}
             {type && <span>• {type}</span>}
-            <span>• {searchResults.length} properties found</span>
+            <span>• {filteredResults.length} properties found</span>
           </div>
         </div>
 
@@ -234,18 +330,15 @@ const SearchResults = () => {
                 />
               </div>
 
-              <Select defaultValue={type}>
+              <Select value={selectedType} onValueChange={setSelectedType}>
                 <SelectTrigger className="h-12">
                   <SelectValue placeholder="Property Type" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="">All Types</SelectItem>
-                  <SelectItem value="room">Room</SelectItem>
-                  <SelectItem value="1bhk">1 BHK</SelectItem>
-                  <SelectItem value="2bhk">2 BHK</SelectItem>
-                  <SelectItem value="3bhk">3 BHK</SelectItem>
-                  <SelectItem value="4bhk">4 BHK</SelectItem>
-                  <SelectItem value="villa">Villa</SelectItem>
+                  {propertyTypeOptions.map((t) => (
+                    <SelectItem key={t} value={t}>{t}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
 
@@ -320,7 +413,7 @@ const SearchResults = () => {
           <Card className="mb-6">
             <CardContent className="p-6">
               <h3 className="font-semibold text-foreground mb-4">Advanced Filters</h3>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-6 gap-4">
                 <Select>
                   <SelectTrigger>
                     <SelectValue placeholder="Bedrooms" />
@@ -365,6 +458,26 @@ const SearchResults = () => {
                     <SelectItem value="verified">Verified Only</SelectItem>
                   </SelectContent>
                 </Select>
+
+                {/* Rental Scope - dynamic */}
+                <Select value={selectedRentalScope} onValueChange={setSelectedRentalScope}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Rental Scope" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {rentalScopeOptions.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                {/* Amenities - dynamic multi-select */}
+                <MultiSelect
+                  options={amenitiesOptions}
+                  value={selectedAmenities}
+                  onChange={setSelectedAmenities}
+                  placeholder="Amenities"
+                />
               </div>
             </CardContent>
           </Card>
@@ -373,7 +486,7 @@ const SearchResults = () => {
         {/* Results Count & Status */}
         <div className="flex items-center justify-between mb-6">
           <div className="text-muted-foreground">
-            Showing {searchResults.length} of {searchResults.length} properties
+            Showing {filteredResults.length} of {searchResults.length} properties
           </div>
           <div className="text-sm text-muted-foreground">
             Updated 2 minutes ago
@@ -382,7 +495,7 @@ const SearchResults = () => {
 
         {/* Search Results */}
         <div className={`grid gap-8 ${viewMode === 'grid' ? 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3' : 'grid-cols-1'}`}>
-          {searchResults.map((property) => (
+          {filteredResults.map((property) => (
             <PropertyCard key={property.id} property={property} />
           ))}
         </div>
@@ -395,7 +508,7 @@ const SearchResults = () => {
         </div>
 
         {/* No Results Message */}
-        {searchResults.length === 0 && (
+        {filteredResults.length === 0 && (
           <div className="text-center py-16">
             <div className="text-6xl mb-4">🏠</div>
             <h3 className="text-xl font-semibold text-foreground mb-2">

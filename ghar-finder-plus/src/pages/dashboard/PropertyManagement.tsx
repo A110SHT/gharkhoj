@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import DashboardLayout from '@/components/DashboardLayout';
 import RoleGuard from '@/components/RoleGuard';
 import PageHeader from '@/components/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -105,8 +104,7 @@ const PropertyManagement = () => {
   const totalPages = Math.ceil(totalCount / pageSize);
 
   return (
-    <DashboardLayout>
-      <RoleGuard allowedRoles={['Admin']}>
+    <RoleGuard allowedRoles={['Admin']}>
         <div className="space-y-6">
         <PageHeader
           title="Property Management"
@@ -292,7 +290,6 @@ const PropertyManagement = () => {
         loading={!!confirmDelete.loading}
       />
       </RoleGuard>
-    </DashboardLayout>
   );
 };
 

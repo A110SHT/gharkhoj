@@ -4,6 +4,7 @@ using GharKhoj.Api.DTOs;
 using GharKhoj.Api.Models;
 using GharKhoj.Api.Utilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Http;
 using System.Text.Json;
 
 namespace GharKhoj.Api.Services
@@ -49,10 +50,16 @@ namespace GharKhoj.Api.Services
 
                 if (!string.IsNullOrEmpty(search))
                 {
-                    query = query.Where(p => p.Title.Contains(search) ||
-                                              (p.Description != null && p.Description.Contains(search)) ||
-                                              p.Address.Contains(search) ||
-                                              p.City.Contains(search));
+                    var term = search.ToLower();
+                    query = query.Where(p =>
+                        (p.Title != null && p.Title.ToLower().Contains(term)) ||
+                        (p.Description != null && p.Description.ToLower().Contains(term)) ||
+                        (p.Address != null && p.Address.ToLower().Contains(term)) ||
+                        (p.City != null && p.City.ToLower().Contains(term)) ||
+                        (p.State != null && p.State.ToLower().Contains(term)) ||
+                        (p.Country != null && p.Country.ToLower().Contains(term)) ||
+                        (p.ZipCode != null && p.ZipCode.ToLower().Contains(term))
+                    );
                 }
 
                 if (!string.IsNullOrEmpty(city))
@@ -145,6 +152,117 @@ namespace GharKhoj.Api.Services
             }
         }
 
+        // Count-only query optimized to avoid heavy includes
+        public async Task<Result<int>> GetPropertyCountAsync(
+            string? search = null,
+            string? city = null,
+            string? propertyType = null,
+            string? status = null,
+            decimal? minPrice = null,
+            decimal? maxPrice = null,
+            int? bedrooms = null,
+            int? bathrooms = null)
+        {
+            try
+            {
+                var query = _context.Properties.AsQueryable();
+
+                if (!string.IsNullOrEmpty(search))
+                {
+                    var term = search.ToLower();
+                    query = query.Where(p =>
+                        (p.Title != null && p.Title.ToLower().Contains(term)) ||
+                        (p.Description != null && p.Description.ToLower().Contains(term)) ||
+                        (p.Address != null && p.Address.ToLower().Contains(term)) ||
+                        (p.City != null && p.City.ToLower().Contains(term)) ||
+                        (p.State != null && p.State.ToLower().Contains(term)) ||
+                        (p.Country != null && p.Country.ToLower().Contains(term)) ||
+                        (p.ZipCode != null && p.ZipCode.ToLower().Contains(term))
+                    );
+                }
+
+                if (!string.IsNullOrEmpty(city))
+                {
+                    query = query.Where(p => p.City != null && p.City.ToLower() == city.ToLower());
+                }
+
+                if (!string.IsNullOrEmpty(propertyType))
+                {
+                    query = query.Where(p => p.PropertyType != null && p.PropertyType.ToLower() == propertyType.ToLower());
+                }
+
+                if (!string.IsNullOrEmpty(status))
+                {
+                    query = query.Where(p => p.Status != null && p.Status.ToLower() == status.ToLower());
+                }
+
+                if (minPrice.HasValue)
+                {
+                    query = query.Where(p => p.Price >= minPrice.Value);
+                }
+                if (maxPrice.HasValue)
+                {
+                    query = query.Where(p => p.Price <= maxPrice.Value);
+                }
+
+                if (bedrooms.HasValue)
+                {
+                    query = query.Where(p => p.Bedrooms == bedrooms.Value);
+                }
+
+                if (bathrooms.HasValue)
+                {
+                    query = query.Where(p => p.Bathrooms == bathrooms.Value);
+                }
+
+                var total = await query.CountAsync();
+                return Result<int>.Ok(total);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error counting properties");
+                return Result<int>.Fail("An error occurred while counting properties", 500);
+            }
+        }
+
+        public async Task<Result<Dictionary<string, int>>> GetBulkPropertyCountsAsync(List<BulkPropertyCountItemDto> items)
+        {
+            try
+            {
+                if (items == null || items.Count == 0)
+                {
+                    return Result<Dictionary<string, int>>.Ok(new Dictionary<string, int>());
+                }
+
+                var tasks = items.Select(async item =>
+                {
+                    var countRes = await GetPropertyCountAsync(
+                        item.Search,
+                        item.City,
+                        item.PropertyType,
+                        item.Status,
+                        item.MinPrice,
+                        item.MaxPrice,
+                        item.Bedrooms,
+                        item.Bathrooms
+                    );
+                    return new { item.Key, Count = countRes.Success ? countRes.Value : 0 };
+                }).ToArray();
+
+                var results = await Task.WhenAll(tasks);
+                var dict = results
+                    .Where(r => !string.IsNullOrWhiteSpace(r.Key))
+                    .GroupBy(r => r.Key)
+                    .ToDictionary(g => g.Key, g => g.Sum(x => x.Count));
+
+                return Result<Dictionary<string, int>>.Ok(dict);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error bulk counting properties");
+                return Result<Dictionary<string, int>>.Fail("An error occurred while bulk counting properties", 500);
+            }
+        }
         public async Task<Result<PropertyDto>> CreatePropertyAsync(CreatePropertyDto createPropertyDto, Guid currentUserId, bool isAdmin)
         {
             try
@@ -175,6 +293,7 @@ namespace GharKhoj.Api.Services
                     SquareFeet = createPropertyDto.SquareFeet,
                     PropertyType = createPropertyDto.PropertyType,
                     Status = "available",
+                    DisplayImage = createPropertyDto.DisplayImage,
                     Images = createPropertyDto.Images ?? Array.Empty<string>(),
                     Amenities = createPropertyDto.Amenities,
                     Latitude = createPropertyDto.Latitude,
@@ -276,6 +395,7 @@ namespace GharKhoj.Api.Services
                 if (updatePropertyDto.SquareFeet.HasValue) property.SquareFeet = updatePropertyDto.SquareFeet.Value;
                 if (updatePropertyDto.PropertyType != null) property.PropertyType = updatePropertyDto.PropertyType;
                 if (updatePropertyDto.Status != null) property.Status = updatePropertyDto.Status;
+                if (updatePropertyDto.DisplayImage != null) property.DisplayImage = updatePropertyDto.DisplayImage;
                 if (updatePropertyDto.Images != null) property.Images = updatePropertyDto.Images;
                 if (updatePropertyDto.Amenities != null) property.Amenities = updatePropertyDto.Amenities;
                 if (!string.IsNullOrEmpty(updatePropertyDto.RentalScope)) property.RentalScope = updatePropertyDto.RentalScope;
@@ -395,7 +515,10 @@ namespace GharKhoj.Api.Services
                     return Result<string>.Fail("Cannot delete property with active tenants", 400);
                 }
 
-                _context.Properties.Remove(property);
+                property.IsDeleted = true;
+                property.IsActive = false;
+                property.DeletedOn = DateTime.UtcNow;
+                property.DeletedBy = currentUserId;
                 await _context.SaveChangesAsync();
 
                 return Result<string>.Ok("Property deleted successfully");
@@ -434,9 +557,119 @@ namespace GharKhoj.Api.Services
             }
         }
 
+        public async Task<Result<List<string>>> UploadPropertyImagesAsync(Guid propertyId, IFormFileCollection files, Guid currentUserId, bool isAdmin)
+        {
+            try
+            {
+                var property = await _context.Properties.FirstOrDefaultAsync(p => p.Id == propertyId);
+                if (property == null)
+                {
+                    return Result<List<string>>.Fail("Property not found", 404);
+                }
+
+                if (!isAdmin && property.OwnerId != currentUserId)
+                {
+                    return Result<List<string>>.Fail("You can only upload images for your own properties", 403);
+                }
+
+                if (files == null || files.Count == 0)
+                {
+                    return Result<List<string>>.Fail("No files provided", 400);
+                }
+
+                foreach (var file in files)
+                {
+                    if (!_fileUploadService.IsValidImageFile(file))
+                    {
+                        return Result<List<string>>.Fail("Invalid image file provided", 400);
+                    }
+                }
+
+                List<string> uploadedFileNames;
+                if (files.Count == 1)
+                {
+                    var single = files[0];
+                    var fileName = await _fileUploadService.UploadImageAsync(single, "properties");
+                    uploadedFileNames = new List<string> { fileName };
+                }
+                else
+                {
+                    uploadedFileNames = await _fileUploadService.UploadMultipleImagesAsync(files, "properties");
+                }
+
+                var currentImages = property.Images?.ToList() ?? new List<string>();
+                foreach (var f in uploadedFileNames)
+                {
+                    if (!currentImages.Contains(f))
+                    {
+                        currentImages.Add(f);
+                    }
+                }
+                property.Images = currentImages.ToArray();
+                property.UpdatedAt = DateTime.UtcNow;
+                await _context.SaveChangesAsync();
+
+                var imageUrls = uploadedFileNames.Select(f => _fileUploadService.GetImageUrl(f, "properties")).ToList();
+                return Result<List<string>>.Ok(imageUrls, 200);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error uploading images for property {PropertyId}", propertyId);
+                return Result<List<string>>.Fail("An error occurred while uploading images", 500);
+            }
+        }
+
+        public async Task<Result<object>> DeletePropertyImageAsync(Guid propertyId, string fileName, Guid currentUserId, bool isAdmin)
+        {
+            try
+            {
+                var property = await _context.Properties.FirstOrDefaultAsync(p => p.Id == propertyId);
+                if (property == null)
+                {
+                    return Result<object>.Fail("Property not found", 404);
+                }
+
+                if (!isAdmin && property.OwnerId != currentUserId)
+                {
+                    return Result<object>.Fail("You can only delete images from your own properties", 403);
+                }
+
+                if (property.Images == null || !property.Images.Contains(fileName))
+                {
+                    return Result<object>.Fail("Image not found in property", 400);
+                }
+
+                var deleted = await _fileUploadService.DeleteImageAsync(fileName, "properties");
+                if (!deleted)
+                {
+                    _logger.LogWarning("Failed to delete image file {FileName} from storage", fileName);
+                }
+
+                property.Images = property.Images.Where(img => img != fileName).ToArray();
+                if (!string.IsNullOrWhiteSpace(property.DisplayImage) && property.DisplayImage == fileName)
+                {
+                    property.DisplayImage = null;
+                }
+                property.UpdatedAt = DateTime.UtcNow;
+
+                await _context.SaveChangesAsync();
+
+                return Result<object>.Ok(new { message = "Image deleted successfully" }, 200);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error deleting image {FileName} from property {PropertyId}", fileName, propertyId);
+                return Result<object>.Fail("An error occurred while deleting the image", 500);
+            }
+        }
+
         private PropertyDto MapPropertyToDto(Property property)
         {
             var dto = _mapper.Map<PropertyDto>(property);
+
+            dto.DisplayImage = !string.IsNullOrWhiteSpace(property.DisplayImage)
+                ? _fileUploadService.GetImageUrl(property.DisplayImage, "properties")
+                : null;
 
             dto.Images = property.Images != null
                 ? property.Images.Select(f => _fileUploadService.GetImageUrl(f, "properties")).ToArray()

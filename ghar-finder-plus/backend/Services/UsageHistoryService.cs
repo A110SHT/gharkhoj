@@ -376,10 +376,13 @@ namespace GharKhoj.Api.Services
                     return Result<bool>.Fail($"Usage history with ID {id} not found", 404);
                 }
 
-                _context.UsageHistories.Remove(usage);
+                usage.IsDeleted = true;
+                usage.IsActive = false;
+                usage.DeletedOn = DateTime.UtcNow;
+                usage.DeletedBy = currentUserId;
                 await _context.SaveChangesAsync();
 
-                await _auditService.LogUserActionAsync(currentUserId, null, "DELETE", $"UsageHistory {id} deleted", clientIp);
+                await _auditService.LogUserActionAsync(currentUserId, null, "DELETE", $"UsageHistory {id} soft-deleted", clientIp);
 
                 return Result<bool>.Ok(true, 204);
             }

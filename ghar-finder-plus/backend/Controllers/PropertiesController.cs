@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using AutoMapper;
 using GharKhoj.Api.Data;
@@ -74,72 +75,8 @@ namespace GharKhoj.Api.Controllers
             [FromQuery] int? bedrooms = null,
             [FromQuery] int? bathrooms = null)
         {
-            try
-            {
-                var query = _context.Properties
-                    .Include(p => p.Owner)
-                    .Include(p => p.Floors)
-                        .ThenInclude(f => f.Units)
-                    .AsQueryable();
-
-                // Apply search filter
-                if (!string.IsNullOrEmpty(search))
-                {
-                    query = query.Where(p => p.Title.Contains(search) || 
-                                           p.Description.Contains(search) ||
-                                           p.Address.Contains(search) ||
-                                           p.City.Contains(search));
-                }
-
-                // Apply city filter
-                if (!string.IsNullOrEmpty(city))
-                {
-                    query = query.Where(p => p.City.ToLower() == city.ToLower());
-                }
-
-                // Apply property type filter
-                if (!string.IsNullOrEmpty(propertyType))
-                {
-                    query = query.Where(p => p.PropertyType != null && p.PropertyType.ToLower() == propertyType.ToLower());
-                }
-
-                // Apply status filter
-                if (!string.IsNullOrEmpty(status))
-                {
-                    query = query.Where(p => p.Status != null && p.Status.ToLower() == status.ToLower());
-                }
-
-                // Apply price range filter
-                if (minPrice.HasValue)
-                {
-                    query = query.Where(p => p.Price >= minPrice.Value);
-                }
-                if (maxPrice.HasValue)
-                {
-                    query = query.Where(p => p.Price <= maxPrice.Value);
-                }
-
-                // Apply bedroom filter
-                if (bedrooms.HasValue)
-                {
-                    query = query.Where(p => p.Bedrooms == bedrooms.Value);
-                }
-
-                // Apply bathroom filter
-                if (bathrooms.HasValue)
-                {
-                    query = query.Where(p => p.Bathrooms == bathrooms.Value);
-                }
-
-                var result = await _propertyService.GetPropertiesAsync(pageNumber, pageSize, search, city, propertyType, status, minPrice, maxPrice, bedrooms, bathrooms);
-                return ApiResponse.CreateResult(this, result);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error retrieving properties");
-                var result = Result<PropertyListDto>.Fail("An error occurred while retrieving properties", 500);
-                return ApiResponse.CreateResult(this, result);
-            }
+            var result = await _propertyService.GetPropertiesAsync(pageNumber, pageSize, search, city, propertyType, status, minPrice, maxPrice, bedrooms, bathrooms);
+            return ApiResponse.CreateResult(this, result);
         }
 
         /// <summary>
@@ -166,6 +103,61 @@ namespace GharKhoj.Api.Controllers
         }
 
         /// <summary>
+        /// Get count of properties matching filters (lightweight)
+        /// </summary>
+        [HttpGet("count")]
+        [AllowAnonymous]
+        [SwaggerOperation(
+            Summary = "Get Property Count",
+            Description = "Returns the total number of properties that match the provided filters"
+        )]
+        [SwaggerResponse(200, "Count retrieved successfully", typeof(PropertyCountResponseDto))]
+        [SwaggerResponse(500, "Internal server error")]
+        public async Task<IActionResult> GetPropertyCount(
+            [FromQuery] string? search = null,
+            [FromQuery] string? city = null,
+            [FromQuery] string? propertyType = null,
+            [FromQuery] string? status = null,
+            [FromQuery] decimal? minPrice = null,
+            [FromQuery] decimal? maxPrice = null,
+            [FromQuery] int? bedrooms = null,
+            [FromQuery] int? bathrooms = null)
+        {
+            var result = await _propertyService.GetPropertyCountAsync(search, city, propertyType, status, minPrice, maxPrice, bedrooms, bathrooms);
+            if (result.Success)
+            {
+                return Ok(new PropertyCountResponseDto { TotalCount = result.Value });
+            }
+            return ApiResponse.CreateResult(this, Result<PropertyCountResponseDto>.Fail(result.Error ?? "Failed", result.StatusCode));
+        }
+
+        /// <summary>
+        /// Get counts for multiple filter groups (bulk)
+        /// </summary>
+        [HttpPost("bulk-count")]
+        [AllowAnonymous]
+        [SwaggerOperation(
+            Summary = "Bulk Property Counts",
+            Description = "Returns counts for multiple filter items in a single request"
+        )]
+        [SwaggerResponse(200, "Counts retrieved successfully", typeof(BulkPropertyCountResponseDto))]
+        [SwaggerResponse(400, "Invalid payload")]
+        [SwaggerResponse(500, "Internal server error")]
+        public async Task<IActionResult> GetBulkPropertyCounts([FromBody] BulkPropertyCountRequestDto request)
+        {
+            if (request == null || request.Items == null)
+            {
+                return BadRequest("Invalid request");
+            }
+
+            var result = await _propertyService.GetBulkPropertyCountsAsync(request.Items);
+            if (result.Success)
+            {
+                return Ok(new BulkPropertyCountResponseDto { Counts = result.Value });
+            }
+            return ApiResponse.CreateResult(this, Result<BulkPropertyCountResponseDto>.Fail(result.Error ?? "Failed", result.StatusCode));
+        }
+        /// <summary>
         /// Create a new property listing
         /// </summary>
         /// <param name="createPropertyDto">Property creation data</param>
@@ -176,7 +168,7 @@ namespace GharKhoj.Api.Controllers
         /// <response code="403">Forbidden - insufficient permissions</response>
         /// <response code="500">Internal server error</response>
         [HttpPost]
-        [Authorize(Policy = "LandlordOrAdmin")]
+        [Authorize]
         [SwaggerOperation(
             Summary = "Create New Property",
             Description = "Creates a new property listing. Landlords can only create properties for themselves, while admins can specify any owner."
@@ -219,7 +211,7 @@ namespace GharKhoj.Api.Controllers
         /// <response code="404">Property not found</response>
         /// <response code="500">Internal server error</response>
         [HttpPut("{id}")]
-        [Authorize(Policy = "LandlordOrAdmin")]
+        [Authorize]
         [SwaggerOperation(
             Summary = "Update Property",
             Description = "Updates an existing property. Users can only update their own properties unless they are admins."
@@ -260,7 +252,7 @@ namespace GharKhoj.Api.Controllers
         /// <response code="404">Property not found</response>
         /// <response code="500">Internal server error</response>
         [HttpDelete("{id}")]
-        [Authorize(Policy = "LandlordOrAdmin")]
+        [Authorize]
         [SwaggerOperation(
             Summary = "Delete Property",
             Description = "Deletes a property listing. Properties with active tenants cannot be deleted. Users can only delete their own properties unless they are admins."
@@ -293,7 +285,7 @@ namespace GharKhoj.Api.Controllers
         /// Get properties by owner
         /// </summary>
         [HttpGet("owner/{ownerId}")]
-        [Authorize(Policy = "LandlordOrAdmin")]
+        [Authorize]
         [SwaggerOperation(
             Summary = "Get Properties by Owner",
             Description = "Retrieves all properties owned by a specific user. Users can only access their own properties unless they are admins."
@@ -311,6 +303,25 @@ namespace GharKhoj.Api.Controllers
         }
 
         /// <summary>
+        /// Get properties owned by the logged-in user
+        /// </summary>
+        [HttpGet("me")]
+        [Authorize]
+        [SwaggerOperation(
+            Summary = "Get My Properties",
+            Description = "Retrieves all properties owned by the currently authenticated user. Admins receive their own properties; use search/list endpoints for global data."
+        )]
+        [SwaggerResponse(200, "Properties retrieved successfully", typeof(List<PropertyDto>))]
+        [SwaggerResponse(401, "Unauthorized - authentication required")]
+        public async Task<IActionResult> GetMyProperties()
+        {
+            var currentUserId = User.GetCurrentUserId();
+            var isAdmin = User.IsInRole("Admin");
+            var result = await _propertyService.GetPropertiesByOwnerAsync(currentUserId, currentUserId, isAdmin);
+            return ApiResponse.CreateResult(this, result);
+        }
+
+        /// <summary>
         /// Upload images for a property
         /// </summary>
         /// <param name="propertyId">Property ID to upload images for</param>
@@ -320,6 +331,7 @@ namespace GharKhoj.Api.Controllers
         /// <response code="400">Invalid files or property not found</response>
         /// <response code="403">Forbidden - not property owner</response>
         [HttpPost("{propertyId}/images")]
+        [Authorize]
         [SwaggerOperation(
             Summary = "Upload Property Images",
             Description = "Uploads one or more images for a specific property. Only property owners can upload images."
@@ -330,62 +342,16 @@ namespace GharKhoj.Api.Controllers
         [Consumes("multipart/form-data")]
         public async Task<IActionResult> UploadPropertyImages(Guid propertyId, IFormFileCollection files)
         {
-            try
-            {
-                var property = await _context.Properties.FindAsync(propertyId);
-                if (property == null)
-                {
-                    var notFound = Result<List<string>>.Fail("Property not found", 404);
-                    return ApiResponse.CreateResult(this, notFound);
-                }
-
             var currentUserId = User.GetCurrentUserId();
-                if (property.OwnerId != currentUserId && !User.IsInRole("Admin"))
-                {
-                    var forbid = Result<List<string>>.Fail("You can only upload images for your own properties", 403);
-                    return ApiResponse.CreateResult(this, forbid);
-                }
+            var isAdmin = User.IsInRole("Admin");
+            var result = await _propertyService.UploadPropertyImagesAsync(propertyId, files, currentUserId, isAdmin);
 
-                if (files == null || files.Count == 0)
-                {
-                    var bad = Result<List<string>>.Fail("No files provided", 400);
-                    return ApiResponse.CreateResult(this, bad);
-                }
+            // Log action regardless of success; message will reflect count if available
+            var uploadedCount = result.Success && result.Value != null ? result.Value.Count : 0;
+            await _auditService.LogPropertyActionAsync(currentUserId, propertyId, "UploadPropertyImages",
+                $"Uploaded {uploadedCount} images for property {propertyId}", HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown");
 
-                // Validate all files before uploading
-                foreach (var file in files)
-                {
-                    if (!_fileUploadService.IsValidImageFile(file))
-                    {
-                        var badFile = Result<List<string>>.Fail($"Invalid image file: {file.FileName}", 400);
-                        return ApiResponse.CreateResult(this, badFile);
-                    }
-                }
-
-                var uploadedFiles = await _fileUploadService.UploadMultipleImagesAsync(files, "properties");
-                
-                // Update property with new image URLs
-                var existingImages = property.Images?.ToList() ?? new List<string>();
-                existingImages.AddRange(uploadedFiles);
-                property.Images = existingImages.ToArray();
-                property.UpdatedAt = DateTime.UtcNow;
-
-                await _context.SaveChangesAsync();
-
-                // Log the action
-                await _auditService.LogPropertyActionAsync(currentUserId, propertyId, "UploadPropertyImages", 
-                    $"Uploaded {uploadedFiles.Count} images for property {propertyId}", HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown");
-
-                var imageUrls = uploadedFiles.Select(f => _fileUploadService.GetImageUrl(f, "properties")).ToList();
-                var ok = Result<List<string>>.Ok(imageUrls, 200);
-                return ApiResponse.CreateResult(this, ok);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error uploading images for property {PropertyId}", propertyId);
-                var err = Result<List<string>>.Fail("An error occurred while uploading images", 500);
-                return ApiResponse.CreateResult(this, err);
-            }
+            return ApiResponse.CreateResult(this, result);
         }
 
         /// <summary>
@@ -398,6 +364,7 @@ namespace GharKhoj.Api.Controllers
         /// <response code="400">Property or image not found</response>
         /// <response code="403">Forbidden - not property owner</response>
         [HttpDelete("{propertyId}/images/{fileName}")]
+        [Authorize]
         [SwaggerOperation(
             Summary = "Delete Property Image",
             Description = "Deletes a specific image from a property. Only property owners can delete images."
@@ -407,54 +374,17 @@ namespace GharKhoj.Api.Controllers
         [SwaggerResponse(403, "Forbidden - not property owner")]
         public async Task<IActionResult> DeletePropertyImage(Guid propertyId, string fileName)
         {
-            try
-            {
-                var property = await _context.Properties.FindAsync(propertyId);
-                if (property == null)
-                {
-                    var notFound = Result<object>.Fail("Property not found", 404);
-                    return ApiResponse.CreateResult(this, notFound);
-                }
-
             var currentUserId = User.GetCurrentUserId();
-                if (property.OwnerId != currentUserId && !User.IsInRole("Admin"))
-                {
-                    var forbid = Result<object>.Fail("You can only delete images from your own properties", 403);
-                    return ApiResponse.CreateResult(this, forbid);
-                }
+            var isAdmin = User.IsInRole("Admin");
+            var result = await _propertyService.DeletePropertyImageAsync(propertyId, fileName, currentUserId, isAdmin);
 
-                if (property.Images == null || !property.Images.Contains(fileName))
-                {
-                    var bad = Result<object>.Fail("Image not found in property", 400);
-                    return ApiResponse.CreateResult(this, bad);
-                }
-
-                // Delete file from storage
-                var deleted = await _fileUploadService.DeleteImageAsync(fileName, "properties");
-                if (!deleted)
-                {
-                    _logger.LogWarning("Failed to delete image file {FileName} from storage", fileName);
-                }
-
-                // Remove from property images array
-                property.Images = property.Images.Where(img => img != fileName).ToArray();
-                property.UpdatedAt = DateTime.UtcNow;
-
-                await _context.SaveChangesAsync();
-
-                // Log the action
-                await _auditService.LogPropertyActionAsync(currentUserId, propertyId, "DeletePropertyImage", 
-                    $"Deleted image {fileName} from property {propertyId}", HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown");
-
-                var ok = Result<object>.Ok(new { message = "Image deleted successfully" }, 200);
-                return ApiResponse.CreateResult(this, ok);
-            }
-            catch (Exception ex)
+            if (result.Success)
             {
-                _logger.LogError(ex, "Error deleting image {FileName} from property {PropertyId}", fileName, propertyId);
-                var err = Result<object>.Fail("An error occurred while deleting the image", 500);
-                return ApiResponse.CreateResult(this, err);
+                await _auditService.LogPropertyActionAsync(currentUserId, propertyId, "DeletePropertyImage",
+                    $"Deleted image {fileName} from property {propertyId}", HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown");
             }
+
+            return ApiResponse.CreateResult(this, result);
         }
 
         

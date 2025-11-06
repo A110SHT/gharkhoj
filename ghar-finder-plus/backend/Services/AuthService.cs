@@ -25,6 +25,7 @@ namespace GharKhoj.Api.Services
         private readonly ISmsService _smsService;
         private readonly ISettingsService _settingsService;
         private readonly IRoleService _roleService;
+        private readonly IPasswordHasher<User> _passwordHasher;
 
         public AuthService(GharKhojDbContext context, IConfiguration configuration, ILogger<AuthService> logger, IEmailService emailService, ISmsService smsService, ISettingsService settingsService, IRoleService roleService)
         {
@@ -35,6 +36,7 @@ namespace GharKhoj.Api.Services
             _smsService = smsService;
             _settingsService = settingsService;
             _roleService = roleService;
+            _passwordHasher = new PasswordHasher<User>();
         }
 
         public async Task<Result<AuthResult>> AuthenticateAsync(string email, string password)
@@ -57,8 +59,9 @@ namespace GharKhoj.Api.Services
                     return Result<AuthResult>.Fail("Please verify your email address before logging in. Check your inbox for the verification email.", 401);
                 }
 
-                // Verify password against stored hash
-                if (!VerifyPassword(password, user.PasswordHash))
+                // Verify password and migrate legacy hashes if needed
+                var passwordOk = await VerifyPasswordAndMigrateIfLegacyAsync(password, user);
+                if (!passwordOk)
                 {
                     return Result<AuthResult>.Fail("Invalid email or password", 401);
                 }
@@ -332,8 +335,13 @@ namespace GharKhoj.Api.Services
 
         public string HashPassword(string password)
         {
-            // Use BCrypt for password hashing in production
-            // For now, return a simple hash (NOT for production use)
+            // Use ASP.NET Core Identity PasswordHasher
+            return _passwordHasher.HashPassword(null, password);
+        }
+
+        private string HashPasswordLegacy(string password)
+        {
+            // Legacy SHA256 hashing (for migration only)
             using var sha256 = SHA256.Create();
             var hashedBytes = sha256.ComputeHash(Encoding.UTF8.GetBytes(password));
             return Convert.ToBase64String(hashedBytes);
@@ -341,10 +349,45 @@ namespace GharKhoj.Api.Services
 
         public bool VerifyPassword(string password, string hash)
         {
-            // Use BCrypt for password verification in production
-            // For now, simple comparison (NOT for production use)
-            var hashedPassword = HashPassword(password);
-            return hashedPassword == hash;
+            // Verify using ASP.NET Core Identity PasswordHasher, fallback to legacy SHA256
+            var result = _passwordHasher.VerifyHashedPassword(null, hash, password);
+            if (result == PasswordVerificationResult.Success || result == PasswordVerificationResult.SuccessRehashNeeded)
+            {
+                return true;
+            }
+            // Legacy SHA256 compare
+            var legacyHash = HashPasswordLegacy(password);
+            return legacyHash == hash;
+        }
+
+        private async Task<bool> VerifyPasswordAndMigrateIfLegacyAsync(string password, User user)
+        {
+            // First try Identity hash verification
+            var verification = _passwordHasher.VerifyHashedPassword(user, user.PasswordHash ?? string.Empty, password);
+            if (verification == PasswordVerificationResult.Success)
+            {
+                return true;
+            }
+            if (verification == PasswordVerificationResult.SuccessRehashNeeded)
+            {
+                // Rehash with current algorithm
+                user.PasswordHash = _passwordHasher.HashPassword(user, password);
+                user.UpdatedAt = DateTime.UtcNow;
+                await _context.SaveChangesAsync();
+                return true;
+            }
+
+            // Fallback: check legacy SHA256 hash and migrate if matched
+            var legacyHash = HashPasswordLegacy(password);
+            if (!string.IsNullOrEmpty(user.PasswordHash) && legacyHash == user.PasswordHash)
+            {
+                user.PasswordHash = _passwordHasher.HashPassword(user, password);
+                user.UpdatedAt = DateTime.UtcNow;
+                await _context.SaveChangesAsync();
+                return true;
+            }
+
+            return false;
         }
 
         public async Task<Result<AuthResult>> VerifyEmailAsync(string token)

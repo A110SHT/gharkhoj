@@ -13,6 +13,61 @@ export const resolveImageUrl = (url?: string): string | undefined => {
   return `${API_ORIGIN}${normalized}`;
 };
 
+// ------- Lightweight in-memory caches to reduce duplicate calls on homepage -------
+// Cache dropdowns for a short TTL and dedupe in-flight requests
+let dropdownsCache: DropdownLists | null = null;
+let dropdownsCacheAt: number = 0;
+let dropdownsInflight: Promise<DropdownLists> | null = null;
+const DROPDOWNS_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+// Cache counts for search terms and property types with TTL and de-duplication
+type CountCacheEntry = { count: number; ts: number; inflight?: Promise<number> };
+const SEARCH_COUNT_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const TYPE_COUNT_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const searchCountCache = new Map<string, CountCacheEntry>();
+const typeCountCache = new Map<string, CountCacheEntry>();
+
+// Basic runtime validators to guard against malformed responses
+const isRecordOfStringArray = (obj: any): obj is Record<string, string[]> => {
+  if (!obj || typeof obj !== 'object') return false;
+  for (const k of Object.keys(obj)) {
+    const v = obj[k];
+    if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) return false;
+  }
+  return true;
+};
+
+const normalizeDropdowns = (raw: any): DropdownLists => {
+  const groups: Record<string, string[]> = isRecordOfStringArray(raw?.groups)
+    ? raw.groups
+    : {
+        'Property Types': Array.isArray(raw?.propertyTypes) ? raw.propertyTypes : [],
+        'Rental Scopes': Array.isArray(raw?.rentalScopes) ? raw.rentalScopes : [],
+        'Amenities': Array.isArray(raw?.amenities) ? raw.amenities : [],
+      };
+  return {
+    groups,
+    propertyTypes: Array.isArray(raw?.propertyTypes) ? raw.propertyTypes : undefined,
+    rentalScopes: Array.isArray(raw?.rentalScopes) ? raw.rentalScopes : undefined,
+    amenities: Array.isArray(raw?.amenities) ? raw.amenities : undefined,
+  };
+};
+
+// Exponential backoff with jitter for retries
+const withRetry = async <T>(fn: () => Promise<T>, attempts = 3, baseDelayMs = 200): Promise<T> => {
+  let lastErr: any;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      const backoff = baseDelayMs * Math.pow(2, i) + Math.floor(Math.random() * 100);
+      await new Promise((r) => setTimeout(r, backoff));
+    }
+  }
+  throw lastErr;
+};
+
 // Types for API responses
 export interface ApiResponse<T> {
   success: boolean;
@@ -23,6 +78,32 @@ export interface ApiResponse<T> {
 
 export interface PaginatedResponse<T> {
   data: T[];
+  totalCount: number;
+  pageNumber: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+// View model for role API permissions
+export interface RoleApiPermissionView {
+  role: string;
+  controller: string;
+  action: string;
+  httpMethod: string;
+  routeTemplate: string;
+}
+
+// Saved Properties types
+export interface SavedProperty {
+  id: string;
+  userId: string;
+  propertyId: string;
+  savedAt: string;
+  property?: Property;
+}
+
+export interface SavedPropertyListResponse {
+  data: SavedProperty[];
   totalCount: number;
   pageNumber: number;
   pageSize: number;
@@ -44,6 +125,7 @@ export interface User {
   createdAt: string;
   updatedAt: string;
   roles: string[];
+  isVerified?: boolean;
 }
 
 // Request payload for updating a user profile
@@ -57,12 +139,23 @@ export interface UpdateUserRequest {
   state?: string;
   postalCode?: string;
   country?: string;
+  isVerified?: boolean;
 }
 
 export interface ChangePasswordRequest {
   currentPassword?: string;
   newPassword: string;
   confirmNewPassword: string;
+}
+
+// System-configurable dropdown lists used across the app
+export interface DropdownLists {
+  // Dynamic groups: key is the main dropdown name
+  groups: Record<string, string[]>;
+  // Legacy fields for backward compatibility
+  propertyTypes?: string[];
+  rentalScopes?: string[];
+  amenities?: string[];
 }
 
 // Additional services attached to a property (e.g., waste management)
@@ -88,6 +181,8 @@ export interface Property {
   propertyType: string;
   status: string;
   images: string[];
+  // Main display image (resolved URL)
+  displayImage?: string;
   amenities: string[];
   ownerId: string;
   ownerName: string;
@@ -146,6 +241,8 @@ export interface CreatePropertyRequest {
   country: string;
   propertyType?: string;
   amenities?: string[];
+  // Optional display image file name (set after upload)
+  displayImage?: string;
   // Full house-only details
   price?: number;
   bedrooms?: number;
@@ -178,6 +275,8 @@ export interface UpdatePropertyRequest {
   amenities?: string[];
   status?: string;
   images?: string[];
+  // Optional display image file name
+  displayImage?: string;
   // Full house-only details
   price?: number;
   bedrooms?: number;
@@ -524,12 +623,74 @@ const rolesApi = {
     });
     return handleResponse<string[]>(response);
   },
+  getPublic: async (): Promise<string[]> => {
+    const response = await fetch(`${API_BASE_URL}/roles/public`, {
+      headers: createHeaders(false),
+    });
+    return handleResponse<string[]>(response);
+  },
+  create: async (role: string, isPubliclyRegisterable: boolean = false): Promise<{ message: string }> => {
+    const response = await fetch(`${API_BASE_URL}/roles`, {
+      method: 'POST',
+      headers: createHeaders(true),
+      body: JSON.stringify({ role, isPubliclyRegisterable }),
+    });
+    return handleResponse<{ message: string }>(response);
+  },
+  setPublic: async (role: string, isPublic: boolean): Promise<{ message: string }> => {
+    const response = await fetch(`${API_BASE_URL}/roles/public/${encodeURIComponent(role)}`, {
+      method: 'PUT',
+      headers: createHeaders(true),
+      body: JSON.stringify({ isPublic }),
+    });
+    return handleResponse<{ message: string }>(response);
+  },
+  rename: async (oldName: string, newName: string): Promise<{ message: string }> => {
+    const response = await fetch(`${API_BASE_URL}/roles/rename`, {
+      method: 'PUT',
+      headers: createHeaders(true),
+      body: JSON.stringify({ oldName, newName }),
+    });
+    return handleResponse<{ message: string }>(response);
+  },
+  remove: async (role: string): Promise<{ message: string }> => {
+    const response = await fetch(`${API_BASE_URL}/roles/${encodeURIComponent(role)}`, {
+      method: 'DELETE',
+      headers: createHeaders(true),
+    });
+    return handleResponse<{ message: string }>(response);
+  },
 };
 
 const propertiesApi = {
-  getAll: async (page: number = 1, pageSize: number = 10): Promise<PaginatedResponse<Property>> => {
-    const response = await fetch(`${API_BASE_URL}/properties?page=${page}&pageSize=${pageSize}`, {
-      headers: createHeaders(true),
+  getAll: async (
+    page: number = 1,
+    pageSize: number = 10,
+    filters?: {
+      search?: string;
+      city?: string;
+      propertyType?: string;
+      status?: string;
+      minPrice?: number;
+      maxPrice?: number;
+      bedrooms?: number;
+      bathrooms?: number;
+    }
+  ): Promise<PaginatedResponse<Property>> => {
+    const queryParams = new URLSearchParams();
+    queryParams.append('pageNumber', page.toString());
+    queryParams.append('pageSize', pageSize.toString());
+    if (filters?.search) queryParams.append('search', filters.search);
+    if (filters?.city) queryParams.append('city', filters.city);
+    if (filters?.propertyType) queryParams.append('propertyType', filters.propertyType);
+    if (filters?.status) queryParams.append('status', filters.status);
+    if (typeof filters?.minPrice === 'number') queryParams.append('minPrice', String(filters!.minPrice));
+    if (typeof filters?.maxPrice === 'number') queryParams.append('maxPrice', String(filters!.maxPrice));
+    if (typeof filters?.bedrooms === 'number') queryParams.append('bedrooms', String(filters!.bedrooms));
+    if (typeof filters?.bathrooms === 'number') queryParams.append('bathrooms', String(filters!.bathrooms));
+
+    const response = await fetch(`${API_BASE_URL}/properties?${queryParams.toString()}`, {
+      headers: createHeaders(false),
     });
     const data = await handleResponse<PaginatedResponse<Property>>(response);
     // Normalize image URLs for each property item
@@ -537,7 +698,8 @@ const propertiesApi = {
       ...data,
       data: (data.data || []).map(p => ({
         ...p,
-        images: (p.images || []).map(img => resolveImageUrl(img)!)
+        images: (p.images || []).map(img => resolveImageUrl(img)!),
+        displayImage: resolveImageUrl(p.displayImage)
       }))
     };
   },
@@ -552,7 +714,22 @@ const propertiesApi = {
     // Normalize image URLs
     return data.map(p => ({
       ...p,
-      images: (p.images || []).map(img => resolveImageUrl(img)!)
+      images: (p.images || []).map(img => resolveImageUrl(img)!),
+      displayImage: resolveImageUrl(p.displayImage)
+    }));
+  },
+
+  // Fetch properties owned by the authenticated user (Landlord)
+  getMine: async (): Promise<Property[]> => {
+    const response = await fetch(`${API_BASE_URL}/properties/me`, {
+      method: 'GET',
+      headers: createHeaders(true),
+    });
+    const data = await handleResponse<Property[]>(response);
+    return data.map(p => ({
+      ...p,
+      images: (p.images || []).map(img => resolveImageUrl(img)!),
+      displayImage: resolveImageUrl(p.displayImage)
     }));
   },
 
@@ -565,6 +742,7 @@ const propertiesApi = {
     return {
       ...data,
       images: (data.images || []).map((img) => resolveImageUrl(img)!),
+      displayImage: resolveImageUrl(data.displayImage),
       floors: (data.floors || []).map((f) => ({
         ...f,
         units: (f.units || []).map((u) => ({
@@ -625,6 +803,194 @@ const propertiesApi = {
       headers: createHeaders(true),
     });
     await handleResponse<void>(response);
+  },
+
+  // Lightweight count-only endpoint to avoid fetching full lists
+  getCount: async (filters?: {
+    search?: string;
+    city?: string;
+    propertyType?: string;
+    status?: string;
+    minPrice?: number;
+    maxPrice?: number;
+    bedrooms?: number;
+    bathrooms?: number;
+  }): Promise<number> => {
+    const queryParams = new URLSearchParams();
+    if (filters?.search) queryParams.append('search', filters.search);
+    if (filters?.city) queryParams.append('city', filters.city);
+    if (filters?.propertyType) queryParams.append('propertyType', filters.propertyType);
+    if (filters?.status) queryParams.append('status', filters.status);
+    if (typeof filters?.minPrice === 'number') queryParams.append('minPrice', String(filters!.minPrice));
+    if (typeof filters?.maxPrice === 'number') queryParams.append('maxPrice', String(filters!.maxPrice));
+    if (typeof filters?.bedrooms === 'number') queryParams.append('bedrooms', String(filters!.bedrooms));
+    if (typeof filters?.bathrooms === 'number') queryParams.append('bathrooms', String(filters!.bathrooms));
+
+    const response = await fetch(`${API_BASE_URL}/properties/count?${queryParams.toString()}`, {
+      headers: createHeaders(false),
+    });
+    const raw: any = await handleResponse<any>(response);
+    const count = Number(raw?.totalCount ?? raw?.TotalCount ?? 0);
+    return Number.isFinite(count) ? count : 0;
+  },
+
+  // Bulk-count endpoint for multiple filter groups in one request
+  getBulkCounts: async (
+    items: Array<{
+      key: string;
+      search?: string;
+      city?: string;
+      propertyType?: string;
+      status?: string;
+      minPrice?: number;
+      maxPrice?: number;
+      bedrooms?: number;
+      bathrooms?: number;
+    }>
+  ): Promise<Record<string, number>> => {
+    const response = await fetch(`${API_BASE_URL}/properties/bulk-count`, {
+      method: 'POST',
+      headers: createHeaders(false),
+      body: JSON.stringify({ items }),
+    });
+    const raw: any = await handleResponse<any>(response);
+    const counts = raw?.counts ?? raw?.Counts ?? {};
+    const normalized: Record<string, number> = {};
+    for (const [k, v] of Object.entries(counts)) {
+      const num = Number(v);
+      normalized[k] = Number.isFinite(num) ? num : 0;
+    }
+    return normalized;
+  },
+};
+
+// Homepage helpers: cached count lookups and deferred-friendly utilities
+const homepageHelpers = {
+  // Fetch aggregated homepage data from backend in a single call
+  getSummary: async (): Promise<{
+    areas: Record<string, number>;
+    types: Record<string, number>;
+  }> => {
+    const response = await fetch(`${API_BASE_URL.replace(/\/$/, '')}/homepage`, {
+      headers: createHeaders(false),
+    });
+    const raw: any = await handleResponse<any>(response);
+    // Normalize various possible shapes
+    const areaCounts = raw?.areaCounts ?? raw?.areas ?? raw?.AreaCounts ?? raw?.Areas ?? {};
+    const typeCounts = raw?.typeCounts ?? raw?.types ?? raw?.TypeCounts ?? raw?.Types ?? {};
+    const normalize = (src: any): Record<string, number> => {
+      if (Array.isArray(src)) {
+        const out: Record<string, number> = {};
+        for (const itm of src) {
+          const key = itm?.name ?? itm?.area ?? itm?.key ?? itm?.Name ?? itm?.Area ?? itm?.Key;
+          const val = Number(itm?.count ?? itm?.Count ?? 0);
+          if (key) out[String(key)] = Number.isFinite(val) ? val : 0;
+        }
+        return out;
+      }
+      if (src && typeof src === 'object') {
+        const out: Record<string, number> = {};
+        for (const [k, v] of Object.entries(src)) {
+          const num = Number(v);
+          out[k] = Number.isFinite(num) ? num : 0;
+        }
+        return out;
+      }
+      return {};
+    };
+    return {
+      areas: normalize(areaCounts),
+      types: normalize(typeCounts),
+    };
+  },
+  // Get property totalCount by full-address search term with TTL cache and retry
+  getCountBySearch: async (term: string): Promise<number> => {
+    const key = term.trim().toLowerCase();
+    if (!key) return 0;
+    const entry = searchCountCache.get(key);
+    const now = Date.now();
+    if (entry && now - entry.ts < SEARCH_COUNT_TTL_MS && typeof entry.count === 'number') {
+      return entry.count;
+    }
+    if (entry?.inflight) {
+      try {
+        return await entry.inflight;
+      } catch {
+        // Return stale count if available
+        return typeof entry.count === 'number' ? entry.count : 0;
+      }
+    }
+    const inflight = withRetry(async () => {
+      const count = await propertiesApi.getCount({ search: term });
+      searchCountCache.set(key, { count, ts: Date.now() });
+      return count;
+    }, 2);
+    searchCountCache.set(key, { count: entry?.count ?? 0, ts: entry?.ts ?? 0, inflight });
+    try {
+      return await inflight;
+    } catch {
+      const stale = searchCountCache.get(key);
+      return typeof stale?.count === 'number' ? stale!.count : 0;
+    }
+  },
+
+  // Get property totalCount by propertyType with TTL cache and retry
+  getCountByType: async (type: string): Promise<number> => {
+    const key = type.trim().toLowerCase();
+    if (!key) return 0;
+    const entry = typeCountCache.get(key);
+    const now = Date.now();
+    if (entry && now - entry.ts < TYPE_COUNT_TTL_MS && typeof entry.count === 'number') {
+      return entry.count;
+    }
+    if (entry?.inflight) {
+      try {
+        return await entry.inflight;
+      } catch {
+        return typeof entry.count === 'number' ? entry.count : 0;
+      }
+    }
+    const inflight = withRetry(async () => {
+      const count = await propertiesApi.getCount({ propertyType: type });
+      typeCountCache.set(key, { count, ts: Date.now() });
+      return count;
+    }, 2);
+    typeCountCache.set(key, { count: entry?.count ?? 0, ts: entry?.ts ?? 0, inflight });
+    try {
+      return await inflight;
+    } catch {
+      const stale = typeCountCache.get(key);
+      return typeof stale?.count === 'number' ? stale!.count : 0;
+    }
+  },
+  // Bulk counts for multiple area search terms in one call
+  getCountsBySearchTerms: async (terms: string[]): Promise<Record<string, number>> => {
+    const sanitized = (terms || []).map(t => String(t || '').trim()).filter(t => t.length > 0);
+    if (sanitized.length === 0) return {};
+    const items = sanitized.map(t => ({ key: t, search: t }));
+    const result = await withRetry(async () => propertiesApi.getBulkCounts(items), 2);
+    const now = Date.now();
+    for (const t of sanitized) {
+      const k = t.toLowerCase();
+      const c = Number(result[t] ?? 0);
+      searchCountCache.set(k, { count: c, ts: now });
+    }
+    return result;
+  },
+
+  // Bulk counts for multiple property types in one call
+  getCountsByTypes: async (types: string[]): Promise<Record<string, number>> => {
+    const sanitized = (types || []).map(t => String(t || '').trim()).filter(t => t.length > 0);
+    if (sanitized.length === 0) return {};
+    const items = sanitized.map(t => ({ key: t, propertyType: t }));
+    const result = await withRetry(async () => propertiesApi.getBulkCounts(items), 2);
+    const now = Date.now();
+    for (const t of sanitized) {
+      const k = t.toLowerCase();
+      const c = Number(result[t] ?? 0);
+      typeCountCache.set(k, { count: c, ts: now });
+    }
+    return result;
   },
 };
 
@@ -692,34 +1058,105 @@ const tenantsApi = {
   },
 
   getByProperty: async (propertyId: string): Promise<Tenant[]> => {
-    const response = await fetch(`${API_BASE_URL}/properties/${propertyId}/tenants`, {
+    const response = await fetch(`${API_BASE_URL}/tenants/property/${propertyId}`, {
       headers: createHeaders(true),
     });
-    return handleResponse<Tenant[]>(response);
+    const raw: any = await handleResponse<any>(response);
+    // Normalize varying backend shapes: array or { tenants/data }
+    if (Array.isArray(raw)) return raw;
+    const list = raw?.tenants ?? raw?.Tenants ?? raw?.data ?? raw?.Data ?? [];
+    return Array.isArray(list) ? list : [];
   },
 };
 
 const usersApi = {
-  getAll: async (page: number = 1, pageSize: number = 10, role?: string): Promise<PaginatedResponse<User>> => {
+  getAll: async (
+    page: number = 1,
+    pageSize: number = 10,
+    role?: string,
+    search?: string
+  ): Promise<PaginatedResponse<User>> => {
     const params = new URLSearchParams({
       page: page.toString(),
       pageSize: pageSize.toString(),
     });
     if (role) params.append('role', role);
-    
+    if (search) params.append('search', search);
+
     const response = await fetch(`${API_BASE_URL}/users?${params}`, {
       headers: createHeaders(true),
     });
-    return handleResponse<PaginatedResponse<User>>(response);
+    // Normalize varying backend shapes to a consistent PaginatedResponse<User>
+    const raw: any = await handleResponse<any>(response);
+    const usersArray: any[] = Array.isArray(raw?.data)
+      ? raw.data
+      : Array.isArray(raw?.users)
+        ? raw.users
+        : Array.isArray(raw?.Users)
+          ? raw.Users
+          : [];
+
+    const normalized: PaginatedResponse<User> = {
+      data: usersArray.map((u: any) => ({
+        ...u,
+        isVerified: typeof u?.isVerified === 'boolean'
+          ? u.isVerified
+          : typeof u?.IsVerified === 'boolean'
+            ? u.IsVerified
+            : typeof u?.IsEmailVerified === 'boolean'
+              ? u.IsEmailVerified
+              : typeof u?.isEmailVerified === 'boolean'
+                ? u.isEmailVerified
+                : false,
+        roles: Array.isArray(u?.roles)
+          ? u.roles
+          : Array.isArray(u?.Roles)
+            ? u.Roles
+            : [],
+      })),
+      totalCount: raw?.totalCount ?? raw?.TotalCount ?? usersArray.length,
+      pageNumber: raw?.pageNumber ?? raw?.PageNumber ?? page,
+      pageSize: raw?.pageSize ?? raw?.PageSize ?? pageSize,
+      totalPages: raw?.totalPages ?? raw?.TotalPages ?? Math.max(1, Math.ceil((raw?.totalCount ?? usersArray.length) / (raw?.pageSize ?? pageSize))),
+    };
+    return normalized;
   },
 
   getById: async (id: string): Promise<User> => {
     const response = await fetch(`${API_BASE_URL}/users/${id}`, {
       headers: createHeaders(true),
     });
-    const user = await handleResponse<User>(response);
+    const raw: any = await handleResponse<any>(response);
+    const user: User = {
+      ...raw,
+      isVerified: typeof raw?.isVerified === 'boolean'
+        ? raw.isVerified
+        : typeof raw?.IsVerified === 'boolean'
+          ? raw.IsVerified
+          : typeof raw?.IsEmailVerified === 'boolean'
+            ? raw.IsEmailVerified
+            : typeof raw?.isEmailVerified === 'boolean'
+              ? raw.isEmailVerified
+              : false,
+      roles: Array.isArray(raw?.roles)
+        ? raw.roles
+        : Array.isArray(raw?.Roles)
+          ? raw.Roles
+          : [],
+    };
     user.avatarUrl = resolveImageUrl(user.avatarUrl);
     return user;
+  },
+
+  create: async (payload: { email: string; fullName?: string; phone?: string; roles?: string[]; isVerified?: boolean }): Promise<User> => {
+    const response = await fetch(`${API_BASE_URL}/users`, {
+      method: 'POST',
+      headers: createHeaders(true),
+      body: JSON.stringify(payload),
+    });
+    const created = await handleResponse<User>(response);
+    created.avatarUrl = resolveImageUrl(created.avatarUrl);
+    return created;
   },
 
   update: async (id: string, user: UpdateUserRequest): Promise<User> => {
@@ -754,6 +1191,52 @@ const usersApi = {
       method: 'POST',
       headers: createHeaders(true),
       body: JSON.stringify(payload),
+    });
+    return handleResponse<{ message: string }>(response);
+  },
+
+  assignRole: async (userId: string, role: string): Promise<{ message: string }> => {
+    const response = await fetch(`${API_BASE_URL}/users/assign-role`, {
+      method: 'POST',
+      headers: createHeaders(true),
+      body: JSON.stringify({ userId, role }),
+    });
+    return handleResponse<{ message: string }>(response);
+  },
+
+  // Bulk update roles in a single call; returns updated user
+  updateRoles: async (userId: string, roles: string[]): Promise<User> => {
+    const response = await fetch(`${API_BASE_URL}/users/${userId}/roles`, {
+      method: 'PUT',
+      headers: createHeaders(true),
+      body: JSON.stringify({ roles }),
+    });
+    const raw: any = await handleResponse<any>(response);
+    const user: User = {
+      ...raw,
+      isVerified: typeof raw?.isVerified === 'boolean'
+        ? raw.isVerified
+        : typeof raw?.IsVerified === 'boolean'
+          ? raw.IsVerified
+          : typeof raw?.IsEmailVerified === 'boolean'
+            ? raw.IsEmailVerified
+            : typeof raw?.isEmailVerified === 'boolean'
+              ? raw.isEmailVerified
+              : false,
+      roles: Array.isArray(raw?.roles)
+        ? raw.roles
+        : Array.isArray(raw?.Roles)
+          ? raw.Roles
+          : [],
+    };
+    user.avatarUrl = resolveImageUrl(user.avatarUrl);
+    return user;
+  },
+
+  removeRole: async (userId: string, role: string): Promise<{ message: string }> => {
+    const response = await fetch(`${API_BASE_URL}/users/${userId}/roles/${encodeURIComponent(role)}`, {
+      method: 'DELETE',
+      headers: createHeaders(true),
     });
     return handleResponse<{ message: string }>(response);
   },
@@ -885,6 +1368,56 @@ const invoicesApi = {
     });
     return handleResponse<InvoiceListResponse>(response);
   },
+
+  // Fetch invoices for the currently logged-in user (tenant)
+  // Falls back to tenant lookup + getByTenant when /invoices/me is unavailable
+  getMyInvoices: async (page: number = 1, pageSize: number = 10): Promise<InvoiceListResponse> => {
+    const queryParams = new URLSearchParams();
+    queryParams.append('page', page.toString());
+    queryParams.append('pageSize', pageSize.toString());
+    try {
+      const response = await fetch(`${API_BASE_URL}/invoices/me?${queryParams.toString()}`, {
+        headers: createHeaders(true),
+      });
+      return handleResponse<InvoiceListResponse>(response);
+    } catch (err) {
+      try {
+        const me = await tenantsApi.getMe();
+        return invoicesApi.getByTenant(me.id, { page, pageSize });
+      } catch (innerErr) {
+        throw err;
+      }
+    }
+  },
+
+  // Fetch invoices created/issued by the currently logged-in user
+  // Falls back to fetching all and client-side filtering when /invoices/issued-by/me is unavailable
+  getMyCreatedInvoices: async (page: number = 1, pageSize: number = 10): Promise<InvoiceListResponse> => {
+    const queryParams = new URLSearchParams();
+    queryParams.append('page', page.toString());
+    queryParams.append('pageSize', pageSize.toString());
+    try {
+      const response = await fetch(`${API_BASE_URL}/invoices/issued-by/me?${queryParams.toString()}`, {
+        headers: createHeaders(true),
+      });
+      return handleResponse<InvoiceListResponse>(response);
+    } catch (err) {
+      try {
+        const me = await authApi.getCurrentUser();
+        const all = await invoicesApi.getAll({ page, pageSize });
+        const filtered = (all.invoices || []).filter((inv: any) => (inv?.issuedBy ?? inv?.IssuedBy) === me.id);
+        return {
+          invoices: filtered,
+          totalCount: filtered.length,
+          pageNumber: page,
+          pageSize,
+          totalPages: Math.max(1, Math.ceil((filtered.length || 0) / (pageSize || 10))),
+        };
+      } catch (innerErr) {
+        throw err;
+      }
+    }
+  },
 };
 
 // Payments API
@@ -935,6 +1468,36 @@ export const api = {
   roles: rolesApi,
   tenantLinks: tenantLinksApi,
   payments: paymentsApi,
+  home: homepageHelpers,
+  permissions: {
+    getRoleApiPermissions: async (
+      role?: string,
+      search?: string
+    ): Promise<RoleApiPermissionView[]> => {
+      const params = new URLSearchParams();
+      if (role) params.set('role', role);
+      if (search) params.set('search', search);
+      const res = await fetch(
+        `${API_BASE_URL}/roles/api-permissions${params.toString() ? `?${params.toString()}` : ''}`,
+        { headers: createHeaders(true) }
+      );
+      const raw = await handleResponse<any>(res);
+      const list: any[] = Array.isArray(raw)
+        ? raw
+        : Array.isArray(raw?.data)
+        ? raw.data
+        : Array.isArray(raw?.result?.data)
+        ? raw.result.data
+        : [];
+      return list.map((x: any) => ({
+        role: String(x?.role ?? ''),
+        controller: String(x?.controller ?? ''),
+        action: String(x?.action ?? ''),
+        httpMethod: String(x?.httpMethod ?? ''),
+        routeTemplate: String(x?.routeTemplate ?? ''),
+      }));
+    },
+  },
   settings: {
     getUserNotifications: async (): Promise<{
       email: boolean;
@@ -990,6 +1553,103 @@ export const api = {
         body: JSON.stringify(payload),
       });
       return handleResponse(res);
+    },
+
+    // Dropdown lists management (admin) with TTL cache and in-flight dedupe
+    getDropdowns: async (): Promise<DropdownLists> => {
+      const now = Date.now();
+      const withinTtl = dropdownsCache && now - dropdownsCacheAt < DROPDOWNS_TTL_MS;
+      if (withinTtl) return dropdownsCache!;
+
+      if (dropdownsInflight) {
+        // Reuse in-flight request to prevent duplicates
+        return dropdownsInflight;
+      }
+
+      dropdownsInflight = withRetry(async () => {
+        const res = await fetch(`${API_BASE_URL}/settings/dropdowns`, {
+          method: 'GET',
+          headers: createHeaders(true),
+        });
+        const raw = await handleResponse<any>(res);
+        const normalized = normalizeDropdowns(raw);
+        dropdownsCache = normalized;
+        dropdownsCacheAt = Date.now();
+        dropdownsInflight = null;
+        return normalized;
+      }, 2);
+
+      try {
+        return await dropdownsInflight;
+      } catch (err) {
+        dropdownsInflight = null;
+        // Fallback: return last known cache if available; else minimal empty shape
+        return dropdownsCache ?? { groups: {}, propertyTypes: [], rentalScopes: [], amenities: [] };
+      }
+    },
+
+    updateDropdowns: async (payload: DropdownLists): Promise<{ message: string }> => {
+      const res = await fetch(`${API_BASE_URL}/settings/dropdowns`, {
+        method: 'POST',
+        headers: createHeaders(true),
+        body: JSON.stringify({ groups: payload.groups }),
+      });
+      return handleResponse(res);
+    },
+  },
+  savedProperties: {
+    getAll: async (page: number = 1, pageSize: number = 12): Promise<PaginatedResponse<SavedProperty>> => {
+      const url = `${API_BASE_URL}/savedproperties?page=${page}&pageSize=${pageSize}`;
+      const res = await fetch(url, { headers: createHeaders(true) });
+      const list = await handleResponse<SavedPropertyListResponse>(res);
+      // Normalize nested property image URLs for frontend safety
+      const normalized = (list.data || []).map(sp => {
+        if (sp.property) {
+          sp.property.images = (sp.property.images || []).map(img => resolveImageUrl(img)!) as string[];
+          sp.property.displayImage = resolveImageUrl(sp.property.displayImage);
+          (sp.property.floors || []).forEach(f => {
+            (f.units || []).forEach(u => {
+              u.images = (u.images || []).map(img => resolveImageUrl(img)!) as string[];
+            });
+          });
+        }
+        return sp;
+      });
+      return {
+        data: normalized,
+        totalCount: list.totalCount,
+        pageNumber: list.pageNumber,
+        pageSize: list.pageSize,
+        totalPages: list.totalPages,
+      };
+    },
+
+    save: async (propertyId: string): Promise<SavedProperty> => {
+      const url = `${API_BASE_URL}/savedproperties`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: createHeaders(true),
+        body: JSON.stringify({ propertyId }),
+      });
+      const sp = await handleResponse<SavedProperty>(res);
+      if (sp?.property) {
+        sp.property.images = (sp.property.images || []).map(img => resolveImageUrl(img)!) as string[];
+        sp.property.displayImage = resolveImageUrl(sp.property.displayImage);
+        (sp.property.floors || []).forEach(f => {
+          (f.units || []).forEach(u => {
+            u.images = (u.images || []).map(img => resolveImageUrl(img)!) as string[];
+          });
+        });
+      }
+      return sp;
+    },
+
+    unsave: async (propertyId: string): Promise<{ message: string }> => {
+      const url = `${API_BASE_URL}/savedproperties/${propertyId}`;
+      const res = await fetch(url, { method: 'DELETE', headers: createHeaders(true) });
+      // Backend returns plain string message via ApiResponse.CreateResult
+      const msg = await handleResponse<string>(res);
+      return { message: msg || 'Property unsaved successfully' };
     },
   },
 };

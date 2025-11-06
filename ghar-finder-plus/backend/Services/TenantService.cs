@@ -260,7 +260,10 @@ namespace GharKhoj.Api.Services
                     return Result<string>.Fail("Cannot delete tenant with existing usage histories. Remove those records first or archive the tenant.", 400);
                 }
 
-                _context.Tenants.Remove(tenant);
+                tenant.IsDeleted = true;
+                tenant.IsActive = false;
+                tenant.DeletedOn = DateTime.UtcNow;
+                // DeletedBy not available in this context
                 await _context.SaveChangesAsync();
 
                 return Result<string>.Ok("Tenant deleted successfully");

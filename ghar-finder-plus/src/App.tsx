@@ -2,9 +2,11 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Outlet } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
+import { PermissionProvider } from "@/contexts/PermissionContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
+import DashboardLayout from "@/components/DashboardLayout";
 import Index from "./pages/Index";
 import Properties from "./pages/Properties";
 import Agencies from "./pages/Agencies";
@@ -19,6 +21,7 @@ import TenantLinkVerify from "./pages/TenantLinkVerify";
 import PropertyDetail from "./pages/PropertyDetail";
 import AgencyProfile from "./pages/AgencyProfile";
 import SearchResults from "./pages/SearchResults";
+import DropdownDemo from "./pages/DropdownDemo";
 import Dashboard from "./pages/Dashboard";
 import PropertyManagement from "./pages/dashboard/PropertyManagement";
 import TenantManagement from "./pages/dashboard/TenantManagement";
@@ -37,8 +40,16 @@ import Settings from "./pages/dashboard/Settings";
 import AppSettings from "./pages/dashboard/AppSettings";
 import UsageHistory from "./pages/dashboard/UsageHistory";
 import MyUsageHistory from "./pages/dashboard/MyUsageHistory";
+import MyInvoice from "./pages/dashboard/MyInvoice";
+import MyInvoiceManagement from "./pages/dashboard/MyInvoiceManagement";
 import NotFound from "./pages/NotFound";
 import DataTableDemo from "./pages/DataTableDemo";
+import RoleManagement from "./pages/dashboard/RoleManagement";
+import ClientMenu from "./pages/dashboard/ClientMenu";
+import MenuEndpointMapping from "./pages/dashboard/MenuEndpointMapping";
+import Permission from "./pages/dashboard/Permission";
+import DropdownLists from "./pages/dashboard/DropdownLists";
+import CheckPermission from "./pages/dashboard/CheckPermission";
 
 const queryClient = new QueryClient();
 
@@ -48,7 +59,8 @@ const App = () => (
       <TooltipProvider>
         <Toaster />
         <Sonner />
-        <BrowserRouter>
+        <PermissionProvider>
+          <BrowserRouter>
           <Routes>
             <Route path="/" element={<Index />} />
             <Route path="/properties" element={<Properties />} />
@@ -63,33 +75,65 @@ const App = () => (
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/search" element={<SearchResults />} />
+            <Route path="/dropdown-demo" element={<DropdownDemo />} />
             <Route path="/tenant-link/verify" element={<TenantLinkVerify />} />
-            <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-            
-            {/* Dashboard Routes */}
-            <Route path="/dashboard/property-management" element={<ProtectedRoute><PropertyManagement /></ProtectedRoute>} />
-            <Route path="/dashboard/tenant-management" element={<ProtectedRoute><TenantManagement /></ProtectedRoute>} />
-            <Route path="/dashboard/user-management" element={<ProtectedRoute><UserManagement /></ProtectedRoute>} />
-            <Route path="/dashboard/invoice-management" element={<ProtectedRoute><InvoiceManagement /></ProtectedRoute>} />
-            <Route path="/dashboard/payment-management" element={<ProtectedRoute><PaymentManagement /></ProtectedRoute>} />
-            <Route path="/dashboard/search-properties" element={<ProtectedRoute><SearchProperties /></ProtectedRoute>} />
-            <Route path="/dashboard/saved-properties" element={<ProtectedRoute><SavedProperties /></ProtectedRoute>} />
-            <Route path="/dashboard/my-applications" element={<ProtectedRoute><MyApplications /></ProtectedRoute>} />
-            <Route path="/dashboard/my-properties" element={<ProtectedRoute><MyProperties /></ProtectedRoute>} />
-            <Route path="/dashboard/add-property" element={<ProtectedRoute><AddProperty /></ProtectedRoute>} />
-            <Route path="/dashboard/edit-property/:id" element={<ProtectedRoute><EditProperty /></ProtectedRoute>} />
-            <Route path="/dashboard/property-inquiries" element={<ProtectedRoute><PropertyInquiries /></ProtectedRoute>} />
-            <Route path="/dashboard/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
-            <Route path="/dashboard/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
-            <Route path="/dashboard/app-settings" element={<ProtectedRoute><AppSettings /></ProtectedRoute>} />
-            <Route path="/dashboard/usage-history" element={<ProtectedRoute><UsageHistory /></ProtectedRoute>} />
-            <Route path="/dashboard/my-usage-history" element={<ProtectedRoute><MyUsageHistory /></ProtectedRoute>} />
-            <Route path="/dashboard/datatable-demo" element={<DataTableDemo />} />
+            {/* Dashboard nested layout */}
+            <Route
+              path="/dashboard"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <Outlet />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<Dashboard />} />
+              <Route path="property-management" element={<PropertyManagement />} />
+              <Route path="tenant-management" element={<TenantManagement />} />
+              <Route path="user-management" element={<UserManagement />} />
+              <Route path="role-management" element={<RoleManagement />} />
+              <Route path="invoice-management" element={<InvoiceManagement />} />
+              <Route path="my-invoice-management" element={<MyInvoiceManagement />} />
+              <Route path="payment-management" element={<PaymentManagement />} />
+              <Route path="search-properties" element={<SearchProperties />} />
+              <Route path="saved-properties" element={<SavedProperties />} />
+              <Route path="my-applications" element={<MyApplications />} />
+              <Route path="my-properties" element={<MyProperties />} />
+              <Route path="add-property" element={<AddProperty />} />
+              <Route path="edit-property/:id" element={<EditProperty />} />
+              <Route path="property-inquiries" element={<PropertyInquiries />} />
+              <Route path="profile" element={<Profile />} />
+              <Route path="settings" element={<Settings />} />
+              <Route path="app-settings" element={<AppSettings />} />
+              <Route path="usage-history" element={<UsageHistory />} />
+              <Route path="my-usage-history" element={<MyUsageHistory />} />
+              <Route path="my-invoices" element={<MyInvoice />} />
+              <Route path="datatable-demo" element={<DataTableDemo />} />
+              <Route path="client-menu" element={<ClientMenu />} />
+              <Route path="menu-endpoint-mapping" element={<MenuEndpointMapping />} />
+              <Route path="permissions" element={<Permission />} />
+              <Route path="check-permission" element={<CheckPermission />} />
+              <Route path="dropdown-lists" element={<DropdownLists />} />
+            </Route>
+
+            {/* Alias route for typo path: /dashboared/my-properties */}
+            <Route
+              path="/dashboared/my-properties"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayout>
+                    <MyProperties />
+                  </DashboardLayout>
+                </ProtectedRoute>
+              }
+            />
             
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>
+        </PermissionProvider>
       </TooltipProvider>
     </AuthProvider>
   </QueryClientProvider>

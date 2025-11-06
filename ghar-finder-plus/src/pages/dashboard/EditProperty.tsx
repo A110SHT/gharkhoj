@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import DashboardLayout from '@/components/DashboardLayout';
 import RoleGuard from '@/components/RoleGuard';
 import PageHeader from '@/components/PageHeader';
 import { useToast } from '@/hooks/use-toast';
@@ -80,7 +79,17 @@ const EditProperty: React.FC = () => {
           const fileName = (url.split('/').pop() || url);
           return { fileName, url };
         });
-        setExistingImages(imgs);
+        // Ensure display image (if present) appears first in existingImages
+        const displayUrl = (p as any).displayImage as string | undefined;
+        const displayFileName = displayUrl ? (displayUrl.split('/').pop() || displayUrl) : undefined;
+        let orderedImgs = imgs;
+        if (displayFileName) {
+          const idx = imgs.findIndex((img) => img.fileName === displayFileName);
+          if (idx > 0) {
+            orderedImgs = [imgs[idx], ...imgs.slice(0, idx), ...imgs.slice(idx + 1)];
+          }
+        }
+        setExistingImages(orderedImgs);
       } catch (error: any) {
         console.error('Failed to load property', error);
         toast({ title: 'Error', description: 'Failed to load property.', variant: 'destructive' });
@@ -186,6 +195,16 @@ const EditProperty: React.FC = () => {
       if (data.images?.length) filesToUpload.push(...data.images);
       if (filesToUpload.length) {
         const uploadedUrls = await api.properties.uploadImages(id, filesToUpload);
+        // Set display image explicitly if provided (first uploaded file is displayImage)
+        if (data.displayImage && uploadedUrls.length > 0) {
+          const displayUrl = uploadedUrls[0];
+          const displayFileName = displayUrl.split('/').pop() || displayUrl;
+          try {
+            await api.properties.update(id, { displayImage: displayFileName });
+          } catch (e) {
+            console.warn('Failed to set display image on update, continuing.', e);
+          }
+        }
         // Refresh existing images to include new ones (backend returns URLs, but delete uses file names)
         const newFiles = uploadedUrls.map((url) => {
           const fileName = url.split('/').pop() || url;
@@ -204,8 +223,7 @@ const EditProperty: React.FC = () => {
   };
 
   return (
-    <DashboardLayout>
-      <RoleGuard allowedRoles={['Admin', 'Landlord']}>
+    <RoleGuard allowedRoles={['Admin', 'Landlord']}>
         <div className="space-y-6">
           <PageHeader title="Edit Property" description="Update property details" />
 
@@ -238,7 +256,6 @@ const EditProperty: React.FC = () => {
           )}
         </div>
       </RoleGuard>
-    </DashboardLayout>
   );
 };
 

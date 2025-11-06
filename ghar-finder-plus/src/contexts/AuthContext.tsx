@@ -57,6 +57,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const r = role.trim();
         const lower = r.toLowerCase();
         if (lower === 'admin') return 'Admin';
+        if (lower === 'superadmin') return 'Admin';
         if (lower === 'tenant') return 'Tenant';
         if (lower === 'landlord' || lower === 'owner') return 'Landlord';
         if (lower === 'agent') return 'Agent';
@@ -94,6 +95,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const r = role.trim();
           const lower = r.toLowerCase();
           if (lower === 'admin') return 'Admin';
+          if (lower === 'superadmin') return 'Admin';
           if (lower === 'tenant') return 'Tenant';
           if (lower === 'landlord' || lower === 'owner') return 'Landlord';
           if (lower === 'agent') return 'Agent';
@@ -138,6 +140,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const r = role.trim();
           const lower = r.toLowerCase();
           if (lower === 'admin') return 'Admin';
+          if (lower === 'superadmin') return 'Admin';
           if (lower === 'tenant') return 'Tenant';
           if (lower === 'landlord' || lower === 'owner') return 'Landlord';
           if (lower === 'agent') return 'Agent';
@@ -151,7 +154,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else if (response.success && !response.token) {
         // Registration succeeded but email verification is required (no token provided)
         // Do not set user; return success message for UI toast
-        return { message: response.errorMessage || 'Registration successful! Please verify your email before logging in.' };
+        return { message: response.errorMessage };
       } else {
         return { error: response.errorMessage || 'Registration failed' };
       }

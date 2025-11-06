@@ -203,7 +203,10 @@ namespace GharKhoj.Api.Services
 
                 if (setting != null)
                 {
-                    _context.Settings.Remove(setting);
+                    setting.IsDeleted = true;
+                    setting.IsActive = false;
+                    setting.DeletedOn = DateTime.UtcNow;
+                    setting.DeletedBy = systemUserId;
                     await _context.SaveChangesAsync();
                     _logger.LogInformation("Setting {Key} deleted successfully", key);
                 }
@@ -343,7 +346,10 @@ namespace GharKhoj.Api.Services
 
                 if (setting != null)
                 {
-                    _context.Settings.Remove(setting);
+                    setting.IsDeleted = true;
+                    setting.IsActive = false;
+                    setting.DeletedOn = DateTime.UtcNow;
+                    setting.DeletedBy = userId;
                     await _context.SaveChangesAsync();
                     _logger.LogInformation("User setting {Key} deleted successfully for user {UserId}", key, userId);
                 }
@@ -595,6 +601,100 @@ namespace GharKhoj.Api.Services
             {
                 _logger.LogError(ex, "Error sending test SMS");
                 return Result<object>.Fail("Internal server error", 500);
+            }
+        }
+
+        // Dropdown lists (system-level) with dynamic groups
+        public async Task<Result<DropdownListsDto>> GetDropdownListsAsync()
+        {
+            try
+            {
+                var category = "Dropdowns";
+
+                // Try reading unified groups first
+                var groups = await GetSettingAsync<Dictionary<string, List<string>>>(
+                    "dropdown_groups",
+                    new Dictionary<string, List<string>>(),
+                    category
+                ) ?? new Dictionary<string, List<string>>();
+
+                // Backward compatibility: also read legacy keys and use defaults if empty
+                var propertyTypes = await GetSettingAsync<List<string>>("property_types", new List<string>(), category) ?? new List<string>();
+                var rentalScopes = await GetSettingAsync<List<string>>("rental_scopes", new List<string>(), category) ?? new List<string>();
+                var amenities = await GetSettingAsync<List<string>>("amenities", new List<string>(), category) ?? new List<string>();
+
+                if (propertyTypes.Count == 0)
+                    propertyTypes = new List<string> { "Apartment", "House", "Villa", "Studio", "Office" };
+                if (rentalScopes.Count == 0)
+                    rentalScopes = new List<string> { "full_house", "units" };
+                if (amenities.Count == 0)
+                    amenities = new List<string> { "Parking", "Wi-Fi", "Air Conditioning", "Gym", "Swimming Pool", "Security", "Pet Friendly" };
+
+                // If no groups persisted yet, seed with the legacy sections
+                if (groups.Count == 0)
+                {
+                    groups["Property Types"] = propertyTypes;
+                    groups["Rental Scopes"] = rentalScopes;
+                    groups["Amenities"] = amenities;
+                }
+
+                var dto = new DropdownListsDto
+                {
+                    Groups = groups,
+                    // Legacy fields included for any consumers still using them
+                    PropertyTypes = propertyTypes,
+                    RentalScopes = rentalScopes,
+                    Amenities = amenities
+                };
+
+                return Result<DropdownListsDto>.Ok(dto);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error getting dropdown lists");
+                return Result<DropdownListsDto>.Fail("Failed to retrieve dropdown lists", 500);
+            }
+        }
+
+        public async Task<Result<object>> UpdateDropdownListsAsync(DropdownListsDto lists)
+        {
+            try
+            {
+                if (lists == null)
+                {
+                    return Result<object>.Fail("Invalid payload", 400);
+                }
+
+                var category = "Dropdowns";
+
+                // Normalize: prefer groups, fallback to legacy fields
+                var normalizedGroups = (lists.Groups != null && lists.Groups.Count > 0)
+                    ? lists.Groups
+                    : new Dictionary<string, List<string>>
+                    {
+                        ["Property Types"] = lists.PropertyTypes ?? new List<string>(),
+                        ["Rental Scopes"] = lists.RentalScopes ?? new List<string>(),
+                        ["Amenities"] = lists.Amenities ?? new List<string>()
+                    };
+
+                var groupsJson = JsonSerializer.Serialize(normalizedGroups);
+                await SetSettingAsync("dropdown_groups", groupsJson, category, "Configurable dropdown groups (name -> options)");
+
+                // Keep legacy keys in sync when present to avoid breaking older consumers
+                var pt = JsonSerializer.Serialize(normalizedGroups.ContainsKey("Property Types") ? normalizedGroups["Property Types"] : (lists.PropertyTypes ?? new List<string>()));
+                var rs = JsonSerializer.Serialize(normalizedGroups.ContainsKey("Rental Scopes") ? normalizedGroups["Rental Scopes"] : (lists.RentalScopes ?? new List<string>()));
+                var am = JsonSerializer.Serialize(normalizedGroups.ContainsKey("Amenities") ? normalizedGroups["Amenities"] : (lists.Amenities ?? new List<string>()));
+
+                await SetSettingAsync("property_types", pt, category, "Configurable property type options");
+                await SetSettingAsync("rental_scopes", rs, category, "Configurable rental scope options");
+                await SetSettingAsync("amenities", am, category, "Configurable amenities options");
+
+                return Result<object>.Ok(new { message = "Dropdown lists updated" }, 200);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error updating dropdown lists");
+                return Result<object>.Fail("Failed to update dropdown lists", 500);
             }
         }
     }

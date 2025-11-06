@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import DashboardLayout from '@/components/DashboardLayout';
 import RoleGuard from '@/components/RoleGuard';
 import PageHeader from '@/components/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -262,18 +261,15 @@ const AppSettings = () => {
 
   if (loading) {
     return (
-      <DashboardLayout>
-        <div className="flex items-center justify-center h-64">
-          <Loader2 className="h-8 w-8 animate-spin" />
-        </div>
-      </DashboardLayout>
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin" />
+      </div>
     );
   }
 
   return (
-    <DashboardLayout>
-      <RoleGuard allowedRoles={['Admin']}>
-        <div className="space-y-6">
+    <RoleGuard allowedRoles={['Admin']}>
+      <div className="space-y-6">
           <PageHeader 
             title="Application Settings"
             description="Configure email, SMS, and verification settings for your application"
@@ -617,9 +613,8 @@ const AppSettings = () => {
               </Card>
             </TabsContent>
           </Tabs>
-        </div>
-      </RoleGuard>
-    </DashboardLayout>
+      </div>
+    </RoleGuard>
   );
 };
 

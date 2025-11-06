@@ -100,5 +100,21 @@ namespace GharKhoj.Api.Controllers
             var result = await _settingsService.TestSmsConfigurationAsync(request);
             return ApiResponse.CreateResult(this, result);
         }
+
+        [AllowAnonymous]
+        [HttpGet("dropdowns")]
+        public async Task<IActionResult> GetDropdownLists()
+        {
+            var result = await _settingsService.GetDropdownListsAsync();
+            return ApiResponse.CreateResult(this, result);
+        }
+
+        [HttpPost("dropdowns")]
+        [Authorize(Roles = "Admin,SuperAdmin")]
+        public async Task<IActionResult> UpdateDropdownLists([FromBody] DropdownListsDto lists)
+        {
+            var result = await _settingsService.UpdateDropdownListsAsync(lists);
+            return ApiResponse.CreateResult(this, result);
+        }
     }
 }

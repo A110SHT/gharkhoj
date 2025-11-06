@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import DashboardLayout from '@/components/DashboardLayout';
 import RoleGuard from '@/components/RoleGuard';
 import PageHeader from '@/components/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -160,8 +159,7 @@ const Settings = () => {
   };
 
   return (
-    <DashboardLayout>
-      <RoleGuard allowedRoles={['Admin', 'Landlord', 'Tenant']}>
+    <RoleGuard allowedRoles={['Admin', 'Landlord', 'Tenant']}>
         <div className="space-y-6">
           <PageHeader 
             title="Settings"
@@ -412,7 +410,6 @@ const Settings = () => {
         </div>
       </div>
       </RoleGuard>
-    </DashboardLayout>
   );
 };
 

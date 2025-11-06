@@ -118,6 +118,15 @@ namespace GharKhoj.Api.Services
 
                 var user = _mapper.Map<User>(createUserDto);
 
+                // If admin sets IsVerified, mark email verified and activate account
+                if (createUserDto.IsVerified)
+                {
+                    user.IsEmailVerified = true;
+                    user.Status = UserStatus.Active;
+                    user.EmailVerificationToken = null;
+                    user.EmailVerificationTokenExpiry = null;
+                }
+
                 _context.Users.Add(user);
 
                 foreach (var role in createUserDto.Roles)
@@ -175,6 +184,30 @@ namespace GharKhoj.Api.Services
 
                 _mapper.Map(updateUserDto, user);
                 user.UpdatedAt = DateTime.UtcNow;
+
+                // Handle email verification toggle (admin only)
+                if (updateUserDto.IsVerified.HasValue)
+                {
+                    if (!isAdmin)
+                    {
+                        return Result<UserDto>.Fail("Only admins can change verification status", 403);
+                    }
+
+                    if (updateUserDto.IsVerified.Value)
+                    {
+                        user.IsEmailVerified = true;
+                        user.Status = UserStatus.Active;
+                        user.EmailVerificationToken = null;
+                        user.EmailVerificationTokenExpiry = null;
+                    }
+                    else
+                    {
+                        user.IsEmailVerified = false;
+                        user.Status = UserStatus.PendingVerification;
+                        user.EmailVerificationToken = null;
+                        user.EmailVerificationTokenExpiry = null;
+                    }
+                }
 
                 await _context.SaveChangesAsync();
 
@@ -259,7 +292,10 @@ namespace GharKhoj.Api.Services
                     return Result<string>.Fail("SuperAdmin users cannot be deleted", 400);
                 }
 
-                _context.Users.Remove(user);
+                user.IsDeleted = true;
+                user.IsActive = false;
+                user.DeletedOn = DateTime.UtcNow;
+                user.DeletedBy = adminUserId;
                 await _context.SaveChangesAsync();
 
                 _logger.LogInformation("User deleted: {UserId} by {AdminId}", id, adminUserId);
@@ -334,7 +370,10 @@ namespace GharKhoj.Api.Services
                     return Result<object>.Fail($"User does not have the {role} role", 404);
                 }
 
-                _context.UserRoles.Remove(userRole);
+                userRole.IsDeleted = true;
+                userRole.IsActive = false;
+                userRole.DeletedOn = DateTime.UtcNow;
+                userRole.DeletedBy = adminUserId;
                 await _context.SaveChangesAsync();
 
                 _logger.LogInformation("Role {Role} removed from user {UserId} by {AdminId}", role, userId, adminUserId);
@@ -345,6 +384,90 @@ namespace GharKhoj.Api.Services
             {
                 _logger.LogError(ex, "Error removing role from user");
                 return Result<object>.Fail("An error occurred while removing the role", 500);
+            }
+        }
+
+        // Bulk update roles for a user in a single operation
+        public async Task<Result<UserDto>> UpdateUserRolesAsync(Guid userId, IEnumerable<string> roles, Guid adminUserId)
+        {
+            try
+            {
+                var user = await _context.Users
+                    .Include(u => u.UserRoles)
+                    .FirstOrDefaultAsync(u => u.Id == userId);
+
+                if (user == null)
+                {
+                    return Result<UserDto>.Fail($"User with ID {userId} not found", 404);
+                }
+
+                var desired = roles?.Select(r => r.Trim()).Where(r => !string.IsNullOrWhiteSpace(r)).ToList() ?? new List<string>();
+                // Validate all roles
+                foreach (var role in desired)
+                {
+                    if (!_roleService.IsValidRole(role))
+                    {
+                        return Result<UserDto>.Fail($"Invalid role specified: {role}", 400);
+                    }
+                }
+
+                var existingLower = user.UserRoles.Select(ur => ur.Role.ToLower()).ToHashSet();
+                var desiredLower = desired.Select(r => r.ToLower()).ToHashSet();
+
+                // Prevent removing SuperAdmin via bulk update
+                var hasSuperAdmin = existingLower.Contains("superadmin");
+                var wantsSuperAdmin = desiredLower.Contains("superadmin");
+                if (hasSuperAdmin && !wantsSuperAdmin)
+                {
+                    return Result<UserDto>.Fail("SuperAdmin role cannot be removed", 400);
+                }
+
+                // Compute diffs
+                var toAdd = desiredLower.Except(existingLower).ToList();
+                var toRemove = existingLower.Except(desiredLower).ToList();
+
+                // Add roles
+                foreach (var roleLower in toAdd)
+                {
+                    var original = desired.First(r => r.Equals(roleLower, StringComparison.OrdinalIgnoreCase));
+                    _context.UserRoles.Add(new Models.UserRole
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = user.Id,
+                        Role = original,
+                        CreatedAt = DateTime.UtcNow
+                    });
+                }
+
+                // Remove roles (except SuperAdmin already blocked)
+                foreach (var roleLower in toRemove)
+                {
+                    var ur = user.UserRoles.FirstOrDefault(x => x.Role.ToLower() == roleLower);
+                    if (ur != null)
+                    {
+                        ur.IsDeleted = true;
+                        ur.IsActive = false;
+                        ur.DeletedOn = DateTime.UtcNow;
+                        ur.DeletedBy = adminUserId;
+                    }
+                }
+
+                await _context.SaveChangesAsync();
+
+                _logger.LogInformation("Roles updated for user {UserId} by {AdminId}: add={Add}, remove={Remove}", userId, adminUserId, toAdd.Count, toRemove.Count);
+
+                // Reload and map
+                var updatedUser = await _context.Users
+                    .Include(u => u.UserRoles)
+                    .FirstOrDefaultAsync(u => u.Id == userId);
+
+                var dto = _mapper.Map<UserDto>(updatedUser!);
+                return Result<UserDto>.Ok(dto, 200);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error updating roles for user {UserId}", userId);
+                return Result<UserDto>.Fail("An error occurred while updating roles", 500);
             }
         }
 

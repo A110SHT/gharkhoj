@@ -48,7 +48,7 @@ namespace GharKhoj.Api.Controllers
         /// <response code="403">Forbidden - admin access required</response>
         /// <response code="500">Internal server error</response>
         [HttpGet]
-        [Authorize(Policy = "AdminOnly")]
+        [Authorize]
         [SwaggerOperation(
             Summary = "Get All Users",
             Description = "Retrieves a paginated list of all users with optional search and role filtering. Admin access required."
@@ -90,7 +90,7 @@ namespace GharKhoj.Api.Controllers
         public async Task<IActionResult> GetUser(Guid id)
         {
             var currentUserId = User.GetCurrentUserId();
-            var isAdmin = User.IsInRole("Admin");
+            var isAdmin = User.IsInRole("Admin") || User.IsInRole("SuperAdmin");
             var result = await _userService.GetUserByIdAsync(id, currentUserId, isAdmin);
             return ApiResponse.CreateResult(this, result);
         }
@@ -106,7 +106,7 @@ namespace GharKhoj.Api.Controllers
         /// <response code="403">Forbidden - admin access required</response>
         /// <response code="500">Internal server error</response>
         [HttpPost]
-        [Authorize(Policy = "AdminOnly")]
+        [Authorize]
         [SwaggerOperation(
             Summary = "Create New User",
             Description = "Creates a new user account with specified roles. Admin access required."
@@ -149,7 +149,7 @@ namespace GharKhoj.Api.Controllers
         public async Task<IActionResult> UpdateUser(Guid id, UpdateUserDto updateUserDto)
         {
             var currentUserId = User.GetCurrentUserId();
-            var isAdmin = User.IsInRole("Admin");
+           var isAdmin = User.IsInRole("Admin") || User.IsInRole("SuperAdmin");
             var result = await _userService.UpdateUserAsync(id, updateUserDto, currentUserId, isAdmin);
             return ApiResponse.CreateResult(this, result);
         }
@@ -178,7 +178,7 @@ namespace GharKhoj.Api.Controllers
 
 
         [HttpDelete("{id}")]
-        [Authorize(Policy = "AdminOnly")]
+        [Authorize]
         [SwaggerOperation(
             Summary = "Delete User",
             Description = "Deletes a user account. Admins cannot delete their own account. Admin access required."
@@ -208,7 +208,7 @@ namespace GharKhoj.Api.Controllers
         /// <response code="404">User not found</response>
         /// <response code="500">Internal server error</response>
         [HttpPost("assign-role")]
-        [Authorize(Policy = "AdminOnly")]
+        [Authorize]
         [SwaggerOperation(
             Summary = "Assign Role to User",
             Description = "Assigns a specific role to a user. Admin access required."
@@ -239,7 +239,7 @@ namespace GharKhoj.Api.Controllers
         /// <response code="404">User does not have the specified role</response>
         /// <response code="500">Internal server error</response>
         [HttpDelete("{userId}/roles/{role}")]
-        [Authorize(Policy = "AdminOnly")]
+        [Authorize]
         [SwaggerOperation(
             Summary = "Remove Role from User",
             Description = "Removes a specific role from a user. Admin access required."
@@ -253,7 +253,39 @@ namespace GharKhoj.Api.Controllers
         public async Task<IActionResult> RemoveRole(Guid userId, string role)
         {
             var adminUserId = User.GetCurrentUserId();
+            var isAdmin = User.IsInRole("Admin") || User.IsInRole("SuperAdmin");
             var result = await _userService.RemoveRoleAsync(userId, role, adminUserId);
+            return ApiResponse.CreateResult(this, result);
+        }
+
+        /// <summary>
+        /// Update roles for a user in bulk (Admin only)
+        /// </summary>
+        /// <param name="userId">The unique identifier of the user</param>
+        /// <param name="dto">Payload containing the complete set of desired roles</param>
+        /// <returns>Updated user with final roles</returns>
+        /// <response code="200">Roles updated successfully</response>
+        /// <response code="400">Invalid role specified or removal of SuperAdmin attempted</response>
+        /// <response code="401">Unauthorized - authentication required</response>
+        /// <response code="403">Forbidden - admin access required</response>
+        /// <response code="404">User not found</response>
+        /// <response code="500">Internal server error</response>
+        [HttpPut("{userId}/roles")]
+        [Authorize]
+        [SwaggerOperation(
+            Summary = "Bulk Update User Roles",
+            Description = "Updates the user's roles in a single operation by providing the complete list of desired roles. Admin access required."
+        )]
+        [SwaggerResponse(200, "Roles updated successfully", typeof(UserDto))]
+        [SwaggerResponse(400, "Invalid role specified or removal of SuperAdmin attempted")]
+        [SwaggerResponse(401, "Unauthorized - authentication required")]
+        [SwaggerResponse(403, "Forbidden - admin access required")]
+        [SwaggerResponse(404, "User not found")]
+        [SwaggerResponse(500, "Internal server error")]
+        public async Task<IActionResult> UpdateUserRoles(Guid userId, UpdateUserRolesDto dto)
+        {
+            var adminUserId = User.GetCurrentUserId();
+            var result = await _userService.UpdateUserRolesAsync(userId, dto.Roles, adminUserId);
             return ApiResponse.CreateResult(this, result);
         }
 
@@ -283,7 +315,7 @@ namespace GharKhoj.Api.Controllers
         public async Task<IActionResult> ChangePassword(Guid id, ChangePasswordDto dto)
         {
             var currentUserId = User.GetCurrentUserId();
-            var isAdmin = User.IsInRole("Admin");
+            var isAdmin = User.IsInRole("Admin") || User.IsInRole("SuperAdmin");
             var result = await _userService.ChangePasswordAsync(id, dto, currentUserId, isAdmin);
             return ApiResponse.CreateResult(this, result);
         }

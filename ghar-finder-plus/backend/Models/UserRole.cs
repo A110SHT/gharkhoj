@@ -3,10 +3,9 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace GharKhoj.Api.Models
 {
-    public class UserRole
+    public class UserRole : BaseEntity
     {
-        [Key]
-        public Guid Id { get; set; }
+        
 
         [Required]
         public Guid UserId { get; set; }
@@ -14,7 +13,7 @@ namespace GharKhoj.Api.Models
         [Required]
         public string Role { get; set; } = string.Empty;
 
-        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+        // Audit fields are inherited from BaseEntity
 
         // Navigation properties
         [ForeignKey("UserId")]

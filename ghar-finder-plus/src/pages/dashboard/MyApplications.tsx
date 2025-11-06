@@ -1,5 +1,4 @@
 import React from 'react';
-import DashboardLayout from '@/components/DashboardLayout';
 import RoleGuard from '@/components/RoleGuard';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -64,8 +63,7 @@ const MyApplications = () => {
   };
 
   return (
-    <DashboardLayout>
-      <RoleGuard allowedRoles={['Tenant']}>
+    <RoleGuard allowedRoles={['Tenant']}>
       <div className="space-y-6">
         <div className="flex justify-between items-center">
           <div>
@@ -131,7 +129,6 @@ const MyApplications = () => {
         )}
       </div>
       </RoleGuard>
-    </DashboardLayout>
   );
 };
 

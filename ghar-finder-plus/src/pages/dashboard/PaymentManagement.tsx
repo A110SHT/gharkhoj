@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import DashboardLayout from '@/components/DashboardLayout';
 import RoleGuard from '@/components/RoleGuard';
 import PageHeader from '@/components/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -213,7 +212,6 @@ const createPayment = async () => {
   }).reduce((sum, payment) => sum + payment.amount, 0);
 
   return (
-    <DashboardLayout>
       <RoleGuard allowedRoles={['Admin', 'Landlord', 'Tenant']}>
         <div className="space-y-6">
         <PageHeader 
@@ -597,7 +595,6 @@ const createPayment = async () => {
         </Dialog>
       </div>
       </RoleGuard>
-    </DashboardLayout>
   );
 };
 

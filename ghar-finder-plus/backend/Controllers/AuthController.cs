@@ -52,6 +52,7 @@ namespace GharKhoj.Api.Controllers
         /// <param name="loginDto">User login credentials</param>
         /// <returns>JWT token and user information if authentication is successful</returns>
         [HttpPost("login")]
+        [AllowAnonymous]
         [SwaggerOperation(
             Summary = "User login",
             Description = "Authenticates a user with email and password, returns JWT token on success"
@@ -106,6 +107,7 @@ namespace GharKhoj.Api.Controllers
         /// <param name="registerDto">User registration information</param>
         /// <returns>JWT token and user information if registration is successful</returns>
         [HttpPost("register")]
+        [AllowAnonymous]
         [SwaggerOperation(
             Summary = "User registration",
             Description = "Creates a new user account and returns JWT token on success"

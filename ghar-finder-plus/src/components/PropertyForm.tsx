@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import api from '@/services/api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import Dropdown, { DropdownOption } from '@/components/Dropdown';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Upload, X, Plus, Trash2 } from 'lucide-react';
 
@@ -15,7 +16,7 @@ export type PropertyFormData = {
   description: string;
   propertyType: string;
   status: string;
-  rentalScope: 'full_house' | 'units';
+  rentalScope: string;
   price: string;
   bedrooms: string;
   bathrooms: string;
@@ -61,18 +62,52 @@ type PropertyFormProps = {
   onRemoveExistingImage?: (fileName: string) => void;
 };
 
-const amenitiesList = [
-  'Swimming Pool', 'Gym', 'Parking', 'Security', 'Garden', 'Balcony',
-  'Air Conditioning', 'Furnished', 'Pet Friendly', 'Elevator', 'Power Backup', 'Wi-Fi'
-];
+// Dynamic dropdowns loaded from backend Admin-controlled lists
+const normalizeStatusValue = (s: string): string => {
+  const t = s.trim().toLowerCase();
+  if (t.startsWith('avail')) return 'available';
+  if (t.startsWith('pend')) return 'pending';
+  if (t.startsWith('rent')) return 'rented';
+  if (t.startsWith('sold')) return 'sold';
+  return s; // fall back to raw in case of custom statuses
+};
+
+const findGroupValues = (groups: Record<string, string[]> | undefined, keywords: string[]): string[] | undefined => {
+  if (!groups) return undefined;
+  const entries = Object.entries(groups);
+  // Try exact matches first
+  for (const key of Object.keys(groups)) {
+    const lk = key.toLowerCase();
+    if (keywords.some(k => lk === k.toLowerCase())) return groups[key];
+  }
+  // Then partial contains
+  const hit = entries.find(([k]) => {
+    const lk = k.toLowerCase();
+    return keywords.some(kw => lk.includes(kw.toLowerCase()));
+  });
+  return hit ? hit[1] : undefined;
+};
+
+const dedupeStrings = (list: string[]): string[] => {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of list) {
+    const key = item.trim().toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(item);
+    }
+  }
+  return out;
+};
 
 const PropertyForm: React.FC<PropertyFormProps> = ({ mode, initialValues, onSubmit, onCancel, existingImages = [], onRemoveExistingImage }) => {
   const [formData, setFormData] = useState<PropertyFormData>({
     title: initialValues?.title || '',
     description: initialValues?.description || '',
     propertyType: initialValues?.propertyType || '',
-    status: initialValues?.status || 'available',
-    rentalScope: (initialValues as any)?.rentalScope || 'full_house',
+    status: initialValues?.status || '',
+    rentalScope: (initialValues as any)?.rentalScope || '',
     price: initialValues?.price || '',
     bedrooms: initialValues?.bedrooms || '',
     bathrooms: initialValues?.bathrooms || '',
@@ -131,6 +166,90 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ mode, initialValues, onSubm
     : existingImages;
 
   const [newService, setNewService] = useState({ name: '', price: '', type: 'fixed' as 'fixed' | 'per_unit' });
+
+  // Dropdown options state
+  const [propertyTypeOptions, setPropertyTypeOptions] = useState<string[]>([]);
+  const [statusOptions, setStatusOptions] = useState<{ value: string; label: string }[]>([]);
+  const [rentalScopeOptions, setRentalScopeOptions] = useState<{ value: string; label: string }[]>([
+    { value: 'full_house', label: 'Full House' },
+    { value: 'units', label: 'Units' },
+  ]);
+  const [amenitiesList, setAmenitiesList] = useState<string[]>([]);
+
+  const normalizeRentalScope = (s: string): 'full_house' | 'units' => {
+    const t = (s || '').trim().toLowerCase();
+    if (t === 'full_house' || t === 'full house' || t === 'house' || t === 'entire place') return 'full_house';
+    if (t === 'units' || t === 'unit') return 'units';
+    // Heuristics: treat common granular scopes as units
+    if (/(unit|room|shared|office|commercial|floor|space)/i.test(s)) return 'units';
+    return 'full_house';
+  };
+
+  const humanizeScopeLabel = (s: string): string => {
+    const t = (s || '').trim().toLowerCase();
+    if (t === 'full_house' || t === 'full house') return 'Full House';
+    if (t === 'units' || t === 'unit') return 'Units';
+    return s;
+  };
+
+  useEffect(() => {
+    let active = true;
+    const loadDropdowns = async () => {
+      try {
+        const dd = await api.settings.getDropdowns();
+        if (!active) return;
+        const typesRaw = (dd?.propertyTypes ?? findGroupValues(dd?.groups, ['Property Types', 'property type'])) as string[];
+        setPropertyTypeOptions(dedupeStrings(typesRaw || []));
+
+        const statusesRaw = findGroupValues(dd?.groups, ['Status', 'Statuses', 'Property Status']) || [];
+        const statuses = statusesRaw.length > 0
+          ? dedupeStrings(statusesRaw).map(s => ({ value: normalizeStatusValue(s), label: s }))
+          : [
+              { value: 'available', label: 'Available' },
+              { value: 'pending', label: 'Pending' },
+              { value: 'rented', label: 'Rented' },
+              { value: 'sold', label: 'Sold' },
+            ];
+        setStatusOptions(statuses);
+
+        const scopesRaw = (dd?.rentalScopes ?? findGroupValues(dd?.groups, ['Rental Scopes', 'rental', 'scope'])) as string[];
+        const scopesUnique = dedupeStrings(scopesRaw || []);
+        const scopes = (scopesUnique.length > 0
+          ? scopesUnique.map(s => ({ value: s, label: humanizeScopeLabel(s) }))
+          : [
+              { value: 'full_house', label: 'Full House' },
+              { value: 'units', label: 'Units' },
+            ]);
+        setRentalScopeOptions(scopes);
+
+        const amensRaw = (dd?.amenities ?? findGroupValues(dd?.groups, ['Amenities', 'amenity'])) as string[];
+        const amens = dedupeStrings(amensRaw || []);
+        setAmenitiesList(amens.length > 0 ? amens : [
+          'Swimming Pool', 'Gym', 'Parking', 'Security', 'Garden', 'Balcony',
+          'Air Conditioning', 'Furnished', 'Pet Friendly', 'Elevator', 'Power Backup', 'Wi-Fi'
+        ]);
+      } catch (e) {
+        console.warn('Failed to load dropdowns, using defaults', e);
+        setPropertyTypeOptions(['apartment','villa','studio','penthouse','house']);
+        setStatusOptions([
+          { value: 'available', label: 'Available' },
+          { value: 'pending', label: 'Pending' },
+          { value: 'rented', label: 'Rented' },
+          { value: 'sold', label: 'Sold' },
+        ]);
+        setRentalScopeOptions([
+          { value: 'full_house', label: 'Full House' },
+          { value: 'units', label: 'Units' },
+        ]);
+        setAmenitiesList([
+          'Swimming Pool', 'Gym', 'Parking', 'Security', 'Garden', 'Balcony',
+          'Air Conditioning', 'Furnished', 'Pet Friendly', 'Elevator', 'Power Backup', 'Wi-Fi'
+        ]);
+      }
+    };
+    loadDropdowns();
+    return () => { active = false; };
+  }, []);
 
   const handleAmenityChange = (amenity: string, checked: boolean) => {
     setFormData(prev => ({
@@ -270,53 +389,39 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ mode, initialValues, onSubm
             </div>
             <div className="space-y-2">
               <Label htmlFor="propertyType">Property Type</Label>
-              <Select value={formData.propertyType} onValueChange={(value) => setFormData(prev => ({...prev, propertyType: value}))}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select property type" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="apartment">Apartment</SelectItem>
-                  <SelectItem value="villa">Villa</SelectItem>
-                  <SelectItem value="studio">Studio</SelectItem>
-                  <SelectItem value="penthouse">Penthouse</SelectItem>
-                  <SelectItem value="house">Independent House</SelectItem>
-                </SelectContent>
-              </Select>
+              <Dropdown
+                id="propertyType"
+                value={formData.propertyType}
+                onChange={(value) => setFormData(prev => ({...prev, propertyType: value}))}
+                placeholder="Select property type"
+                options={propertyTypeOptions.map((t) => ({ value: t, label: t }))}
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="status">Status</Label>
-              <Select value={formData.status} onValueChange={(value) => setFormData(prev => ({...prev, status: value}))}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="available">Available</SelectItem>
-                  <SelectItem value="pending">Pending</SelectItem>
-                  <SelectItem value="rented">Rented</SelectItem>
-                  <SelectItem value="sold">Sold</SelectItem>
-                </SelectContent>
-              </Select>
+              <Dropdown
+                id="status"
+                value={formData.status}
+                onChange={(value) => setFormData(prev => ({...prev, status: value}))}
+                placeholder="Select status"
+                options={statusOptions.map((s) => ({ value: s.value, label: s.label }))}
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="rentalScope">Rental Scope</Label>
-              <Select
+              <Dropdown
+                id="rentalScope"
                 value={formData.rentalScope}
-                onValueChange={(value) =>
+                onChange={(value) =>
                   setFormData(prev => ({
                     ...prev,
-                    rentalScope: value as 'full_house' | 'units',
-                    floors: value === 'full_house' ? [] : prev.floors
+                    rentalScope: value,
+                    floors: normalizeRentalScope(value) === 'full_house' ? [] : prev.floors,
                   }))
                 }
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select rental scope" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="full_house">Full House</SelectItem>
-                  <SelectItem value="units">Units</SelectItem>
-                </SelectContent>
-              </Select>
+                placeholder="Select rental scope"
+                options={rentalScopeOptions.map((rs) => ({ value: rs.value, label: rs.label }))}
+              />
             </div>
           </div>
           <div className="space-y-2">
@@ -327,7 +432,7 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ mode, initialValues, onSubm
       </Card>
 
       {/* Property Details */}
-      {formData.rentalScope === 'full_house' && (
+      {normalizeRentalScope(formData.rentalScope) === 'full_house' && (
       <Card>
         <CardHeader>
           <CardTitle>Property Details</CardTitle>
@@ -340,33 +445,35 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ mode, initialValues, onSubm
             </div>
             <div className="space-y-2">
               <Label htmlFor="bedrooms">Bedrooms</Label>
-              <Select value={formData.bedrooms} onValueChange={(value) => setFormData(prev => ({...prev, bedrooms: value}))}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="1">1</SelectItem>
-                  <SelectItem value="2">2</SelectItem>
-                  <SelectItem value="3">3</SelectItem>
-                  <SelectItem value="4">4</SelectItem>
-                  <SelectItem value="5+">5+</SelectItem>
-                </SelectContent>
-              </Select>
+              <Dropdown
+                id="bedrooms"
+                value={formData.bedrooms}
+                onChange={(value) => setFormData(prev => ({...prev, bedrooms: value}))}
+                placeholder="Select"
+                options={[
+                  { value: '1', label: '1' },
+                  { value: '2', label: '2' },
+                  { value: '3', label: '3' },
+                  { value: '4', label: '4' },
+                  { value: '5+', label: '5+' },
+                ]}
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="bathrooms">Bathrooms</Label>
-              <Select value={formData.bathrooms} onValueChange={(value) => setFormData(prev => ({...prev, bathrooms: value}))}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="1">1</SelectItem>
-                  <SelectItem value="2">2</SelectItem>
-                  <SelectItem value="3">3</SelectItem>
-                  <SelectItem value="4">4</SelectItem>
-                  <SelectItem value="5+">5+</SelectItem>
-                </SelectContent>
-              </Select>
+              <Dropdown
+                id="bathrooms"
+                value={formData.bathrooms}
+                onChange={(value) => setFormData(prev => ({...prev, bathrooms: value}))}
+                placeholder="Select"
+                options={[
+                  { value: '1', label: '1' },
+                  { value: '2', label: '2' },
+                  { value: '3', label: '3' },
+                  { value: '4', label: '4' },
+                  { value: '5+', label: '5+' },
+                ]}
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="area">Area (sq ft)</Label>
@@ -378,7 +485,7 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ mode, initialValues, onSubm
       )}
 
       {/* Floors & Units */}
-      {formData.rentalScope === 'units' && (
+      {normalizeRentalScope(formData.rentalScope) === 'units' && (
       <Card>
         <CardHeader className="flex flex-col gap-1">
           <CardTitle>Floors & Units</CardTitle>
@@ -627,15 +734,16 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ mode, initialValues, onSubm
                   </div>
                   <div className="md:col-span-3 space-y-2">
                     <Label htmlFor="serviceType">Type</Label>
-                    <Select value={newService.type} onValueChange={(value: 'fixed' | 'per_unit') => setNewService(prev => ({...prev, type: value}))}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="fixed">Fixed</SelectItem>
-                        <SelectItem value="per_unit">Per Unit</SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <Dropdown
+                      id="serviceType"
+                      value={newService.type}
+                      onChange={(value) => setNewService(prev => ({...prev, type: value as 'fixed' | 'per_unit'}))}
+                      placeholder="Select"
+                      options={[
+                        { value: 'fixed', label: 'Fixed' },
+                        { value: 'per_unit', label: 'Per Unit' },
+                      ]}
+                    />
                   </div>
                   <div className="md:col-span-1 flex items-end">
                     <Button type="button" size="icon" onClick={addService} disabled={!newService.name || !newService.price}>

@@ -72,7 +72,7 @@ const FeaturedProperties = () => {
                   <div className="w-full h-64 bg-muted animate-pulse" />
                 ) : (
                   <img 
-                    src={getImageUrl(property.images?.[0])} 
+                    src={property.displayImage || getImageUrl(property.images?.[0])} 
                     alt={property.title}
                     className="w-full h-64 object-cover group-hover:scale-105 transition-smooth"
                   />

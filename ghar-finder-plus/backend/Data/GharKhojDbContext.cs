@@ -23,10 +23,42 @@ namespace GharKhoj.Api.Data
         public DbSet<Setting> Settings { get; set; }
         public DbSet<AuditLog> AuditLogs { get; set; }
         public DbSet<TenantLinkRequest> TenantLinkRequests { get; set; }
+        public DbSet<SavedProperty> SavedProperties { get; set; }
+
+        // Permissions
+        public DbSet<Role> Roles { get; set; }
+        public DbSet<FrontendMenu> FrontendMenus { get; set; }
+        public DbSet<ApiEndpoint> ApiEndpoints { get; set; }
+        public DbSet<FrontendToEndpointMapping> FrontendToEndpointMappings { get; set; }
+        public DbSet<RoleFrontendPermission> RoleFrontendPermissions { get; set; }
+        public DbSet<RoleApiPermission> RoleApiPermissions { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+
+            // ===== Global query filters for soft delete =====
+            modelBuilder.Entity<User>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<UserRole>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<Property>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<Floor>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<Unit>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<Tenant>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<Invoice>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<InvoiceItem>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<Payment>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<UsageHistory>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<MeterReading>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<Setting>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<AuditLog>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<TenantLinkRequest>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<SavedProperty>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<Role>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<FrontendMenu>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<ApiEndpoint>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<FrontendToEndpointMapping>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<RoleFrontendPermission>().HasQueryFilter(e => !e.IsDeleted);
+            modelBuilder.Entity<RoleApiPermission>().HasQueryFilter(e => !e.IsDeleted);
 
             // Configure enum conversions
             modelBuilder.Entity<UserRole>()
@@ -63,10 +95,12 @@ namespace GharKhoj.Api.Data
             // Configure indexes for better performance
             modelBuilder.Entity<User>()
                 .HasIndex(u => u.Email)
+                .HasFilter("\"IsDeleted\" = false")
                 .IsUnique();
 
             modelBuilder.Entity<UserRole>()
                 .HasIndex(ur => new { ur.UserId, ur.Role })
+                .HasFilter("\"IsDeleted\" = false")
                 .IsUnique();
 
             modelBuilder.Entity<Property>()
@@ -77,10 +111,17 @@ namespace GharKhoj.Api.Data
 
             modelBuilder.Entity<Invoice>()
                 .HasIndex(i => i.InvoiceNumber)
+                .HasFilter("\"IsDeleted\" = false")
                 .IsUnique();
 
             modelBuilder.Entity<Setting>()
                 .HasIndex(s => new { s.UserId, s.Key })
+                .HasFilter("\"IsDeleted\" = false")
+                .IsUnique();
+
+            modelBuilder.Entity<SavedProperty>()
+                .HasIndex(sp => new { sp.UserId, sp.PropertyId })
+                .HasFilter("\"IsDeleted\" = false")
                 .IsUnique();
 
             // Configure AuditLog indexes for better performance
@@ -102,6 +143,7 @@ namespace GharKhoj.Api.Data
 
             modelBuilder.Entity<TenantLinkRequest>()
                 .HasIndex(tlr => tlr.Token)
+                .HasFilter("\"IsDeleted\" = false")
                 .IsUnique();
 
             // Configure relationships
@@ -116,6 +158,18 @@ namespace GharKhoj.Api.Data
                 .WithMany(u => u.Properties)
                 .HasForeignKey(p => p.OwnerId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<SavedProperty>()
+                .HasOne(sp => sp.User)
+                .WithMany(u => u.SavedProperties)
+                .HasForeignKey(sp => sp.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<SavedProperty>()
+                .HasOne(sp => sp.Property)
+                .WithMany(p => p.SavedProperties)
+                .HasForeignKey(sp => sp.PropertyId)
+                .OnDelete(DeleteBehavior.Cascade);
 
             modelBuilder.Entity<Property>()
                 .HasMany(p => p.Floors)
@@ -216,19 +270,19 @@ namespace GharKhoj.Api.Data
             // Ensure only one active usage per property/tenant/charge type
             modelBuilder.Entity<UsageHistory>()
                 .HasIndex(uh => new { uh.PropertyId, uh.TenantId, uh.ChargeType })
-                .HasFilter("\"IsActive\" = true AND \"TenantId\" IS NOT NULL")
+                .HasFilter("\"IsActive\" = true AND \"IsDeleted\" = false AND \"TenantId\" IS NOT NULL")
                 .IsUnique();
 
             // Ensure only one active usage per property/unit/charge type when tenant is not specified
             modelBuilder.Entity<UsageHistory>()
                 .HasIndex(uh => new { uh.PropertyId, uh.FloorUnitId, uh.ChargeType })
-                .HasFilter("\"IsActive\" = true AND \"TenantId\" IS NULL AND \"FloorUnitId\" IS NOT NULL")
+                .HasFilter("\"IsActive\" = true AND \"IsDeleted\" = false AND \"TenantId\" IS NULL AND \"FloorUnitId\" IS NOT NULL")
                 .IsUnique();
 
             // Ensure only one active usage per property/charge type at property-level (no tenant, no unit)
             modelBuilder.Entity<UsageHistory>()
                 .HasIndex(uh => new { uh.PropertyId, uh.ChargeType })
-                .HasFilter("\"IsActive\" = true AND \"TenantId\" IS NULL AND \"FloorUnitId\" IS NULL")
+                .HasFilter("\"IsActive\" = true AND \"IsDeleted\" = false AND \"TenantId\" IS NULL AND \"FloorUnitId\" IS NULL")
                 .IsUnique();
 
             modelBuilder.Entity<MeterReading>()
@@ -262,6 +316,83 @@ namespace GharKhoj.Api.Data
                 .WithMany()
                 .HasForeignKey(al => al.UserId)
                 .OnDelete(DeleteBehavior.SetNull);
+
+            // ===== Permissions model configuration =====
+            modelBuilder.Entity<FrontendMenu>()
+                .Property(e => e.Type)
+                .HasConversion<string>();
+
+            modelBuilder.Entity<FrontendMenu>()
+                .HasIndex(f => f.Key)
+                .HasFilter("\"IsDeleted\" = false")
+                .IsUnique();
+
+            modelBuilder.Entity<Role>()
+                .HasIndex(r => r.Name)
+                .HasFilter("\"IsDeleted\" = false")
+                .IsUnique();
+
+            modelBuilder.Entity<FrontendMenu>()
+                .HasOne(f => f.Parent)
+                .WithMany(f => f.Children)
+                .HasForeignKey(f => f.ParentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<ApiEndpoint>()
+                .HasIndex(a => new { a.HttpMethod, a.RouteTemplate })
+                .HasFilter("\"IsDeleted\" = false")
+                .IsUnique();
+
+            modelBuilder.Entity<FrontendToEndpointMapping>()
+                .HasIndex(m => new { m.FrontendMenuId, m.ApiEndpointId })
+                .HasFilter("\"IsDeleted\" = false")
+                .IsUnique();
+
+            modelBuilder.Entity<FrontendToEndpointMapping>()
+                .HasOne(m => m.FrontendMenu)
+                .WithMany(f => f.EndpointMappings)
+                .HasForeignKey(m => m.FrontendMenuId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<FrontendToEndpointMapping>()
+                .HasOne(m => m.ApiEndpoint)
+                .WithMany(a => a.FrontendMappings)
+                .HasForeignKey(m => m.ApiEndpointId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<RoleFrontendPermission>()
+                .HasIndex(rfp => new { rfp.RoleId, rfp.FrontendMenuId })
+                .HasFilter("\"IsDeleted\" = false")
+                .IsUnique();
+
+            modelBuilder.Entity<RoleFrontendPermission>()
+                .HasOne(rfp => rfp.FrontendMenu)
+                .WithMany(f => f.RolePermissions)
+                .HasForeignKey(rfp => rfp.FrontendMenuId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<RoleFrontendPermission>()
+                .HasOne(rfp => rfp.Role)
+                .WithMany(r => r.FrontendPermissions)
+                .HasForeignKey(rfp => rfp.RoleId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<RoleApiPermission>()
+                .HasIndex(rap => new { rap.RoleId, rap.ApiEndpointId })
+                .HasFilter("\"IsDeleted\" = false")
+                .IsUnique();
+
+            modelBuilder.Entity<RoleApiPermission>()
+                .HasOne(rap => rap.ApiEndpoint)
+                .WithMany(a => a.RolePermissions)
+                .HasForeignKey(rap => rap.ApiEndpointId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<RoleApiPermission>()
+                .HasOne(rap => rap.Role)
+                .WithMany(r => r.ApiPermissions)
+                .HasForeignKey(rap => rap.RoleId)
+                .OnDelete(DeleteBehavior.Cascade);
         }
     }
 }

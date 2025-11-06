@@ -4,71 +4,155 @@ const path = require('path');
 
 // Usage: node autofill.js [scope]
 // scope: full_house (default) | units
-
 const SCOPE = process.argv[2] || 'full_house';
-const BASE = process.env.BASE_URL || 'http://localhost:5173';
-
+const BASE = process.env.BASE_URL || 'http://localhost:5174';
+const API_BASE = process.env.API_BASE || 'http://localhost:5087/api';
+// Add units configuration knobs
+const UNITS_COUNT = Number(process.env.UNITS_COUNT || 10);
+const UNITS_PER_FLOOR = Number(process.env.UNITS_PER_FLOOR || 2);
+// Add property create count
+const PROPERTY_COUNT = Number(process.env.PROPERTY_COUNT || 10);
 // Login credentials (can be overridden by env or CLI if needed)
-const LOGIN_EMAIL = process.env.LOGIN_EMAIL || 'landlord2@yopmail.com';
+const LOGIN_EMAIL = process.env.LOGIN_EMAIL || 'agentdai@yopmail.com';
 const LOGIN_PASSWORD = process.env.LOGIN_PASSWORD || 'Test@123';
 
-async function fillFullHouse(page, imageFiles = []) {
-  try {
-    if (page.isClosed()) throw new Error('Page is closed before fillFullHouse');
-    console.log('Filling full-house form...');
-    await page.fill('#title', 'Cozy 2BHK for Rent - Automated');
-    await page.fill('#description', 'Test property auto-filled from script');
-    // Attach images if available: display-image-upload (single) and image-upload (multiple)
-    if (imageFiles && imageFiles.length) {
-      try {
-        const display = imageFiles[0];
-        if (display) {
-          const input = await page.$('#display-image-upload');
-          if (input) await input.setInputFiles(display);
-        }
-        const additional = imageFiles.slice(1);
-        if (additional.length) {
-          const imgInput = await page.$('#image-upload');
-          if (imgInput) await imgInput.setInputFiles(additional.map(f => ({ name: path.basename(f), mimeType: 'image/jpeg', buffer: fs.readFileSync(f) })));
-        }
-      } catch (e) { console.warn('Failed to attach images to full house form', e?.message || e); }
+// Attach and fill for Full House flow
+async function fillFullHouse(page, imageFiles = [], iteration = 1) {
+  if (page.isClosed()) throw new Error('Page is closed before fillFullHouse');
+  console.log('Filling full-house form...');
+  await page.fill('#title', `Automated Property #${iteration} - Cozy 2BHK`);
+  await page.fill('#description', 'Test property auto-filled from script');
+
+  // Images: display-image-upload (single) and image-upload (multiple)
+  if (imageFiles?.length) {
+    const display = imageFiles[0];
+    if (display) {
+      const input = await page.$('#display-image-upload');
+      if (input) await input.setInputFiles(display);
     }
-  // Select rental scope full_house via visible text in select (component is custom, use click)
-    await selectByOption(page, 'Rental Scope', 'Full House').catch(()=>{});
-  // Price, bedrooms, bathrooms, area
-  await page.fill('#price', '25000');
-  // bedrooms select: use select content items
-    await selectByOption(page, 'Bedrooms', '2').catch(()=>{});
-    await selectByOption(page, 'Bathrooms', '1').catch(()=>{});
-    await page.fill('#area', '850');
-  // Location
+    const additional = imageFiles.slice(1);
+    if (additional.length) {
+      const imgInput = await page.$('#image-upload');
+      if (imgInput) await imgInput.setInputFiles(additional);
+    }
+  }
+
+  await selectByOption(page, 'Rental Scope', 'Full House').catch(()=>{});
+  await page.fill('#price', '15000');
+  await selectByOption(page, 'Bedrooms', '2').catch(()=>{});
+  await selectByOption(page, 'Bathrooms', '1').catch(()=>{});
+  await page.fill('#area', '850');
   await page.fill('#city', 'Kathmandu');
   await page.fill('#state', 'Bagmati');
   await page.fill('#zipCode', '44600');
   await page.fill('#country', 'Nepal');
   await page.fill('#address', 'Automated test address');
-  // Utilities
-    await page.fill('#waterPrice', '20');
-    await page.fill('#electricityPrice', '8');
-  } catch (err) {
-    console.error('Error while filling full-house form:', err?.message || err);
-    try { await saveDebugArtifacts(page, 'fillFullHouse-error'); } catch (e) {}
-    throw err;
+  await page.fill('#waterPrice', '20');
+  await page.fill('#electricityPrice', '14');
+}
+
+// Attach and fill for Units flow
+async function fillUnits(page, imageFiles = [], iteration = 1) {
+  if (page.isClosed()) throw new Error('Page is closed before fillUnits');
+  console.log('Filling units form...');
+  await page.fill('#title', `Automated Units Property #${iteration}`);
+  await page.fill('#description', 'Auto-filled units test');
+  await selectByOption(page, 'Rental Scope', 'Units').catch(()=>{});
+
+  const totalUnits = UNITS_COUNT;
+  const perFloor = Math.max(1, UNITS_PER_FLOOR);
+  const floorsToAdd = Math.ceil(totalUnits / perFloor);
+  let createdUnits = 0;
+
+  for (let floorIndex = 0; floorIndex < floorsToAdd; floorIndex++) {
+    await page.click('button:has-text("Add Floor")');
+    await page.waitForSelector(`#floor-${floorIndex}`, { timeout: 5000 });
+    await page.fill(`#floor-${floorIndex}`, String(floorIndex + 1));
+
+    const unitsThisFloor = Math.min(perFloor, totalUnits - createdUnits);
+    for (let unitIndex = 0; unitIndex < unitsThisFloor; unitIndex++) {
+      // Click the "Add Unit" button inside the specific floor block
+      await page.locator('button:has-text("Add Unit")').nth(floorIndex).click();
+      await page.waitForSelector(`#unitLabel-${floorIndex}-${unitIndex}`, { timeout: 5000 });
+
+      const unitLabel = `Unit ${floorIndex + 1}${String.fromCharCode(65 + unitIndex)}`;
+      await page.fill(`#unitLabel-${floorIndex}-${unitIndex}`, unitLabel);
+      await page.fill(`#unitBedrooms-${floorIndex}-${unitIndex}`, '2');
+      await page.fill(`#unitBathrooms-${floorIndex}-${unitIndex}`, '1');
+      await page.fill(`#unitArea-${floorIndex}-${unitIndex}`, '650');
+      await page.fill(`#unitRent-${floorIndex}-${unitIndex}`, '12000');
+      await page.fill(`#unitDeposit-${floorIndex}-${unitIndex}`, '24000');
+
+      if (imageFiles?.length) {
+        const unitPhotoInput = await page.$(`#unit-photo-upload-${floorIndex}-${unitIndex}`);
+        if (unitPhotoInput) {
+          await unitPhotoInput.setInputFiles(imageFiles.slice(0, Math.min(2, imageFiles.length)));
+        }
+      }
+
+      createdUnits++;
+    }
+  }
+
+  // Location and address details
+  await page.fill('#city', 'Kathmandu');
+  await page.fill('#state', 'Bagmati');
+  await page.fill('#zipCode', '44600');
+  await page.fill('#country', 'Nepal');
+  await page.fill('#address', 'Automated units address');
+
+  // Property-level images
+  if (imageFiles?.length) {
+    const display = imageFiles[0];
+    if (display) {
+      const input = await page.$('#display-image-upload');
+      if (input) await input.setInputFiles(display);
+    }
+    const additional = imageFiles.slice(1);
+    if (additional.length) {
+      const imgInput = await page.$('#image-upload');
+      if (imgInput) await imgInput.setInputFiles(additional);
+    }
   }
 }
 
-// Scrape image URLs by opening the page in a browser page and extracting <img> src attributes
+// Helper: open a custom Select component by its label text
+async function openSelect(page, labelText) {
+  const label = await page.$(`text=/${labelText}/i`);
+  if (label) {
+    const parent = await label.evaluateHandle((el) => el.closest('div'));
+    if (parent) {
+      try {
+        const trigger = await parent.$('button, [role="button"], [data-state]');
+        if (trigger) { await trigger.click(); return; }
+      } catch (e) {}
+    }
+  }
+  try { const trigger = await page.$('button[role="combobox"], [data-toggle="select"]'); if (trigger) { await trigger.click(); return; } } catch (e) {}
+  try { await page.click(`text=${labelText}`); return; } catch(e) {}
+}
+
+// Helper: open select by label and choose an option by visible text
+async function selectByOption(page, labelText, optionText, opts = { timeout: 5000 }) {
+  console.log(`Selecting option '${optionText}' for '${labelText}'`);
+  await openSelect(page, labelText);
+  try {
+    await page.waitForSelector(`text=${optionText}`, { timeout: opts.timeout });
+    await page.locator(`text=${optionText}`).first().click({ timeout: opts.timeout });
+    await page.waitForTimeout(300);
+  } catch (e) {
+    try { await page.locator(`role=option[name="${optionText}"]`).first().click({ timeout: 2000 }); } catch (e2) { throw e2; }
+  }
+}
+
+// Scrape image URLs by opening a page and extracting <img> srcs
 async function scrapeImageUrlsWithPage(context, pageUrl, max = 6) {
   const page = await context.newPage();
   try {
     await page.goto(pageUrl, { waitUntil: 'networkidle', timeout: 30000 });
-    // Collect img srcs and data-srcs
     let srcs = await page.$$eval('img', imgs => imgs.map(i => i.getAttribute('src') || i.getAttribute('data-src') || '').filter(Boolean));
-    // Normalize and filter
     srcs = Array.from(new Set(srcs))
-      .map(s => {
-        try { return new URL(s, pageUrl).toString(); } catch { return null; }
-      })
+      .map(s => { try { return new URL(s, pageUrl).toString(); } catch { return null; } })
       .filter(u => u && (u.endsWith('.jpg') || u.endsWith('.jpeg') || u.endsWith('.png') || u.includes('upload') || u.includes('cdn')))
       .slice(0, max);
     return srcs;
@@ -81,163 +165,33 @@ async function scrapeImageUrlsWithPage(context, pageUrl, max = 6) {
 }
 
 // Download image URLs to a directory and return local file paths
-async function downloadImages(requestContext, urls, destDir) {
+async function downloadImages(requestContext, urls, destDir, maxCount = 6) {
   try {
     if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true });
-    // Clean existing files in destDir to avoid stale non-image files
-    try {
-      const existing = fs.readdirSync(destDir);
-      for (const f of existing) {
-        try { fs.unlinkSync(path.join(destDir, f)); } catch(e) {}
-      }
-    } catch (e) {}
+    try { for (const f of fs.readdirSync(destDir)) { try { fs.unlinkSync(path.join(destDir, f)); } catch {} } } catch {}
     const files = [];
-    let i = 0;
-    for (const url of urls) {
+    for (const url of urls.slice(0, maxCount * 3)) {
       try {
         const r = await requestContext.get(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
         if (!r.ok()) continue;
         const ct = (r.headers()['content-type'] || '').toLowerCase();
-        if (!ct.startsWith('image/')) { console.warn('Skipped non-image URL:', url, ct); continue; }
+        if (!ct.startsWith('image/')) continue;
         const buffer = await r.body();
-        // Derive extension from content-type
-        let ext = '.jpg';
-        if (ct.includes('jpeg')) ext = '.jpg';
-        else if (ct.includes('png')) ext = '.png';
-        else if (ct.includes('webp')) ext = '.webp';
-        else if (ct.includes('gif')) ext = '.gif';
-        else {
-          const fromPath = path.extname(new URL(url).pathname).split('?')[0];
-          if (fromPath) ext = fromPath;
-        }
-        const filePath = path.join(destDir, `img-${Date.now()}-${i}${ext}`);
-        fs.writeFileSync(filePath, Buffer.from(buffer));
-        files.push(filePath);
-        i += 1;
+        if (buffer.length > 4.5 * 1024 * 1024) { console.warn('[autofill] Skipping large image:', url, `${(buffer.length/1024/1024).toFixed(2)}MB`); continue; }
+        const extFromType = ct.includes('jpeg') ? '.jpg' : ct.includes('png') ? '.png' : ct.includes('webp') ? '.webp' : ct.includes('gif') ? '.gif' : '';
+        const extFromUrl = url.match(/\.(jpg|jpeg|png|gif|webp)(?:\?|#|$)/i)?.[0] || '';
+        const ext = extFromUrl || extFromType || '.jpg';
+        const name = `img_${Date.now()}_${Math.floor(Math.random()*10000)}${ext}`;
+        const outPath = path.join(destDir, name);
+        fs.writeFileSync(outPath, Buffer.from(buffer));
+        files.push(outPath);
+        if (files.length >= maxCount) break;
       } catch (e) {
-        console.warn('Failed to download', url, e?.message || e);
+        console.warn('[autofill] Failed downloading image', url, e);
       }
     }
     return files;
-  } catch (e) {
-    console.error('downloadImages failed', e?.message || e);
-    return [];
-  }
-}
-
-// Helper: open a custom Select component by its label text. It attempts a few strategies
-async function openSelect(page, labelText) {
-  // Strategy 1: Find label element and click the next element that looks like a trigger
-  const label = await page.$(`text=/${labelText}/i`);
-  if (label) {
-    // Try sibling/select trigger
-    const parent = await label.evaluateHandle((el) => el.closest('div'));
-    if (parent) {
-      try {
-        const trigger = await parent.$('button, [role="button"], [data-state]');
-        if (trigger) {
-          await trigger.click();
-          return;
-        }
-      } catch (e) {}
-    }
-  }
-
-  // Strategy 2: click a visible SelectTrigger by aria role or common classes
-  try {
-    const trigger = await page.$('button[role="combobox"], [data-toggle="select"]');
-    if (trigger) { await trigger.click(); return; }
-  } catch (e) {}
-
-  // Strategy 3: fallback to clicking the label text (some libraries make label clickable)
-  try { await page.click(`text=${labelText}`); return; } catch(e) {}
-
-  // If none matched, do nothing
-}
-
-// Helper: open select by label and choose an option by visible text
-async function selectByOption(page, labelText, optionText, opts = { timeout: 5000 }) {
-  console.log(`Selecting option '${optionText}' for '${labelText}'`);
-  // Open the select trigger
-  await openSelect(page, labelText);
-
-  // Wait for option to appear in the DOM and click it
-  try {
-    await page.waitForSelector(`text=${optionText}`, { timeout: opts.timeout });
-    const option = page.locator(`text=${optionText}`).first();
-    await option.click({ timeout: opts.timeout });
-    console.log(`Clicked option '${optionText}'`);
-    // small delay for UI to settle
-    await page.waitForTimeout(300);
-  } catch (e) {
-    console.warn(`Failed to select option '${optionText}' for '${labelText}':`, e?.message || e);
-    // Try a fallback: click by role option
-    try {
-      const opt2 = page.locator(`role=option[name="${optionText}"]`).first();
-      await opt2.click({ timeout: 2000 });
-      console.log(`Clicked option via role '${optionText}'`);
-    } catch (e2) {
-      console.error(`Fallback also failed for option '${optionText}'`);
-      throw e2;
-    }
-  }
-}
-
-async function fillUnits(page, imageFiles = []) {
-  try {
-    if (page.isClosed()) throw new Error('Page is closed before fillUnits');
-    console.log('Filling units form...');
-    await page.fill('#title', 'Apartment Building - Automated Units');
-    await page.fill('#description', 'Auto-filled units test');
-  // Choose Units scope
-  await selectByOption(page, 'Rental Scope', 'Units').catch(()=>{});
-  // Add a floor
-  await page.click('button:has-text("Add Floor")');
-  // Wait for floor inputs
-  await page.waitForSelector('input[id^="floor-"]');
-  // Fill first floor number
-  await page.fill('input[id^="floor-"]', '1');
-  // Add a unit
-  await page.click('button:has-text("Add Unit")');
-  await page.waitForSelector('input[id^="unitLabel-"]');
-  // Fill unit details
-  await page.fill('input[id^="unitLabel-"]', 'Unit A');
-  await page.fill('input[id^="unitBedrooms-"]', '2');
-  await page.fill('input[id^="unitBathrooms-"]', '1');
-  await page.fill('input[id^="unitArea-"]', '650');
-  await page.fill('input[id^="unitRent-"]', '12000');
-  await page.fill('input[id^="unitDeposit-"]', '24000');
-  // Location
-  await page.fill('#city', 'Kathmandu');
-  await page.fill('#state', 'Bagmati');
-  await page.fill('#zipCode', '44600');
-  await page.fill('#country', 'Nepal');
-    await page.fill('#address', 'Automated units address');
-    // Attach images to display/additional and first unit if available
-    if (imageFiles && imageFiles.length) {
-      try {
-        const display = imageFiles[0];
-        if (display) {
-          const input = await page.$('#display-image-upload');
-          if (input) await input.setInputFiles(display);
-        }
-        const additional = imageFiles.slice(1);
-        if (additional.length) {
-          const imgInput = await page.$('#image-upload');
-          if (imgInput) await imgInput.setInputFiles(additional.map(f => ({ name: path.basename(f), mimeType: 'image/jpeg', buffer: fs.readFileSync(f) })));
-        }
-        // For unit photos, try clicking choose photos for first unit and set input
-        const unitPhotoInput = await page.$('input[id^="unit-photo-upload-"]');
-        if (unitPhotoInput) {
-          await unitPhotoInput.setInputFiles(imageFiles.map(f => ({ name: path.basename(f), mimeType: 'image/jpeg', buffer: fs.readFileSync(f) })));
-        }
-      } catch (e) { console.warn('Failed to attach images to units form', e?.message || e); }
-    }
-  } catch (err) {
-    console.error('Error while filling units form:', err?.message || err);
-    try { await saveDebugArtifacts(page, 'fillUnits-error'); } catch (e) {}
-    throw err;
-  }
+  } catch (e) { console.error('downloadImages failed', e?.message || e); return []; }
 }
 
 async function saveDebugArtifacts(page, namePrefix) {
@@ -248,149 +202,83 @@ async function saveDebugArtifacts(page, namePrefix) {
     if (!page.isClosed()) {
       await page.screenshot({ path: screenshot, fullPage: true }).catch(()=>{});
       const html = await page.content().catch(()=>'<no-html>');
-      require('fs').writeFileSync(htmlFile, html, 'utf8');
+      fs.writeFileSync(htmlFile, html, 'utf8');
       console.error(`Saved debug artifacts: ${screenshot}, ${htmlFile}`);
-    } else {
-      console.error('Cannot save artifacts, page is closed');
     }
-  } catch (e) {
-    console.error('Failed to save debug artifacts:', e);
-  }
+  } catch (e) { console.error('Failed to save debug artifacts:', e); }
 }
 
 async function run() {
-  const browser = await chromium.launch({ headless: false });
+  const browser = await chromium.launch({ headless: process.env.HEADLESS === '1' || process.env.HEADLESS === 'true' });
   const context = await browser.newContext();
   const page = await context.newPage();
-  // Prefer direct API login (bypasses UI/CORS). Use API_BASE env or default to local backend.
-  const API_BASE = process.env.API_BASE || 'http://localhost:5087/api';
+
+  // Prefer direct API login
   let tokenFromApi = null;
   try {
     console.log(`Attempting API login at ${API_BASE}/auth/login`);
-    const apiResp = await context.request.post(`${API_BASE}/auth/login`, {
-      data: { email: LOGIN_EMAIL, password: LOGIN_PASSWORD }
-    });
-    if (apiResp.ok()) {
-      const json = await apiResp.json().catch(() => null);
-      console.log('API login response:', apiResp.status(), json);
-      if (json && json.token) tokenFromApi = json.token;
-    } else {
-      const text = await apiResp.text().catch(() => '');
-      console.warn('API login failed:', apiResp.status(), text);
-    }
-  } catch (e) {
-    console.warn('API login attempt errored:', e && e.message ? e.message : e);
-  }
+    const apiResp = await context.request.post(`${API_BASE}/auth/login`, { data: { email: LOGIN_EMAIL, password: LOGIN_PASSWORD } });
+    if (apiResp.ok()) { const json = await apiResp.json().catch(() => null); if (json?.token) tokenFromApi = json.token; }
+    else { console.warn('API login failed:', apiResp.status(), await apiResp.text().catch(()=>'')); }
+  } catch (e) { console.warn('API login attempt errored:', e?.message || e); }
 
   if (tokenFromApi) {
-    // Set token directly into localStorage for the app and navigate
     await page.goto(`${BASE}`, { waitUntil: 'networkidle' });
     await page.evaluate((token) => localStorage.setItem('auth_token', token), tokenFromApi);
-    // Let the app pick up auth state
     await page.reload({ waitUntil: 'networkidle' });
   } else {
-    // Fallback to UI login attempt
     await page.goto(`${BASE}/login`, { waitUntil: 'networkidle' });
-    // Fill login form
     await page.fill('#email', LOGIN_EMAIL);
     await page.fill('#password', LOGIN_PASSWORD);
-    // Click Sign In and wait for response or navigation
     const loginResponsePromise = page.waitForResponse(resp => resp.url().includes('/auth/login') && resp.request().method() === 'POST', { timeout: 10000 }).catch(() => null);
     await page.click('button:has-text("Sign In")');
     const loginResp = await loginResponsePromise;
-    if (loginResp) {
-      let body = {};
-      try {
-        body = await loginResp.json();
-      } catch (e) {
-        try { body = await loginResp.text(); } catch(e) { body = {}; }
-      }
-      console.log('Login response:', loginResp.status(), body);
-
-      if (body && body.token) {
-        await page.evaluate((token) => { localStorage.setItem('auth_token', token); }, body.token);
-        await page.reload({ waitUntil: 'networkidle' });
-      }
-    } else {
-      console.warn('No /auth/login network response detected within timeout (UI fallback).');
-    }
-
-    // If still not authenticated, capture debug artifacts
+    if (loginResp) { try { const body = await loginResp.json(); if (body?.token) { await page.evaluate((t) => localStorage.setItem('auth_token', t), body.token); await page.reload({ waitUntil: 'networkidle' }); } } catch {} }
     const hasToken = await page.evaluate(() => !!localStorage.getItem('auth_token'));
-    if (!hasToken) {
-      const now = Date.now();
-      const screenshotPath = `debug-login-failed-${now}.png`;
-      const htmlPath = `debug-login-failed-${now}.html`;
-      try {
-        await page.screenshot({ path: screenshotPath, fullPage: true });
-        const html = await page.content();
-        const fs = require('fs');
-        fs.writeFileSync(htmlPath, html, 'utf8');
-        console.error(`Login appears to have failed. Saved screenshot to ${screenshotPath} and HTML to ${htmlPath}`);
-      } catch (e) {
-        console.error('Failed to save debug artifacts:', e);
-      }
-      // Continue anyway so script can still attempt to fill the add-property page (maybe auth not required for dev)
-    }
+    if (!hasToken) { await saveDebugArtifacts(page, 'debug-login-failed'); }
   }
 
   // Navigate to add-property
   try {
     await page.goto(`${BASE}/dashboard/add-property`, { waitUntil: 'networkidle' });
-
-    // Wait for form (longer timeout). If it fails, we'll retry once.
-    await page.waitForSelector('#title', { timeout: 10000 });
+    await page.waitForSelector('#title', { timeout: 15000 });
   } catch (err) {
-    console.warn('Initial navigation or selector wait failed, retrying...', err?.message || err);
-    try {
-      // Log current URL for debugging
-      console.log('Current page URL:', page.url());
-      // Try a direct navigation again
-      await page.goto(`${BASE}/dashboard/add-property`, { waitUntil: 'domcontentloaded' });
-      await page.waitForSelector('#title', { timeout: 15000 });
-    } catch (err2) {
-      console.error('Retry also failed. Saving debug artifacts.');
-      try { await page.screenshot({ path: 'autofill-error.png', fullPage: true }); } catch (e) {}
-      try { const html = await page.content(); require('fs').writeFileSync('autofill-error.html', html); } catch (e) {}
-      // keep browser open for manual inspection, then exit
-      console.error('Exiting due to navigation failure. Check autofill-error.png and autofill-error.html');
-      return;
-    }
+    console.warn('Navigation or selector wait failed, retrying...', err?.message || err);
+    try { await page.goto(`${BASE}/dashboard/add-property`, { waitUntil: 'domcontentloaded' }); await page.waitForSelector('#title', { timeout: 15000 }); } catch (err2) { await saveDebugArtifacts(page, 'autofill-error'); return; }
   }
 
-  // Because the app uses custom Select components, we'll set rental scope by calling the React select's change via DOM if possible
-  // Add data-testid hooks where available - we'll fallback to clicking items by text
-
-  // Scrape and download example images from the public site to attach
-  const sampleSite = process.env.SAMPLE_SITE || 'https://www.realestateinnepal.com/category/for-rent/house-for-rent/';
+  // Scrape and download example images
+  const sampleSite = process.env.SAMPLE_SITE || 'https://www.realestateinnepal.com/category/for-sale/apartment-for-sale/';
   let downloadedFiles = [];
   try {
-  const urls = await scrapeImageUrlsWithPage(context, sampleSite, 6);
-    if (urls.length) {
-      const tmp = path.join(__dirname, 'tmp-images');
-      downloadedFiles = await downloadImages(context.request, urls, tmp);
-      console.log('Downloaded images:', downloadedFiles);
-    } else {
-      console.log('No images scraped from sample site');
+    const urls = await scrapeImageUrlsWithPage(context, sampleSite, 6);
+    if (urls.length) { const tmp = path.join(__dirname, 'tmp-images'); downloadedFiles = await downloadImages(context.request, urls, tmp); console.log('Downloaded images:', downloadedFiles); }
+  } catch (e) { console.warn('Image scrape/download failed:', e?.message || e); }
+
+  for (let i = 1; i <= PROPERTY_COUNT; i++) {
+    try {
+      await page.goto(`${BASE}/dashboard/add-property`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('#title', { timeout: 15000 });
+
+      if (SCOPE === 'units') await fillUnits(page, downloadedFiles, i);
+      else await fillFullHouse(page, downloadedFiles, i);
+
+      const createReq = page.waitForResponse(resp => resp.url().includes('/properties') && resp.request().method() === 'POST', { timeout: 20000 }).catch(() => null);
+      const uploadReq = page.waitForResponse(resp => resp.url().includes('/properties/') && resp.url().includes('/images') && resp.request().method() === 'POST', { timeout: 30000 }).catch(() => null);
+      await page.click('button:has-text("List Property")');
+      const createResp = await createReq;
+      const uploadResp = await uploadReq;
+      console.log(`[autofill ${i}/${PROPERTY_COUNT}] Create status:`, createResp ? createResp.status() : 'no-response');
+      console.log(`[autofill ${i}/${PROPERTY_COUNT}] Images upload status:`, uploadResp ? uploadResp.status() : 'no-response');
+      if (!uploadResp) { await saveDebugArtifacts(page, `autofill_upload_missing_${i}`); }
+    } catch (err) {
+      console.warn(`[autofill ${i}] Submission failed:`, err?.message || err);
+      await saveDebugArtifacts(page, `autofill_error_${i}`);
     }
-  } catch (e) {
-    console.warn('Image scrape/download failed:', e?.message || e);
+    await page.waitForTimeout(500);
   }
 
-  if (SCOPE === 'units' || SCOPE === 'units') {
-    await fillUnits(page, downloadedFiles);
-  } else {
-    await fillFullHouse(page, downloadedFiles);
-  }
-
-  // Submit form
-  await Promise.all([
-    page.waitForNavigation({ waitUntil: 'networkidle' }).catch(()=>{}),
-    page.click('button:has-text("List Property")')
-  ]).catch(()=>{});
-
-  console.log('Form fill attempted. Close browser to finish.');
-  // leave browser open so user can verify
+  console.log('Multi-property fill attempted. Close browser to finish.');
 }
 
 run().catch(err => { console.error(err); process.exit(1); });

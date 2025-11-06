@@ -25,6 +25,10 @@ namespace GharKhoj.Api.Services
         Task<Result<EmailSettingsDto>> GetEmailSettingsAsync();
         Task<Result<SmsSettingsDto>> GetSmsSettingsAsync();
 
+        // System dropdown lists (managed by Admin)
+        Task<Result<DropdownListsDto>> GetDropdownListsAsync();
+        Task<Result<object>> UpdateDropdownListsAsync(DropdownListsDto lists);
+
         Task<Result<NotificationSettingsDto>> GetUserNotificationSettingsAsync(Guid userId);
         Task<Result<object>> UpdateUserNotificationSettingsAsync(Guid userId, NotificationSettingsDto settings);
 

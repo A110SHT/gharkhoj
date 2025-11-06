@@ -11,6 +11,7 @@ using System.Text;
 using System.Reflection;
 using FluentValidation;
 using FluentValidation.AspNetCore;
+using System.Text.Json;
 
 // Configure Serilog
 Log.Logger = new LoggerConfiguration()
@@ -68,9 +69,9 @@ builder.Services.AddAuthentication(options =>
 // Configure Authorization
 builder.Services.AddAuthorization(options =>
 {
-    options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
-    options.AddPolicy("LandlordOrAdmin", policy => policy.RequireRole("Admin", "Landlord"));
-    options.AddPolicy("TenantOrAdmin", policy => policy.RequireRole("Admin", "Tenant"));
+    options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin", "SuperAdmin"));
+    options.AddPolicy("LandlordOrAdmin", policy => policy.RequireRole("Admin", "SuperAdmin", "Landlord"));
+    options.AddPolicy("TenantOrAdmin", policy => policy.RequireRole("Admin", "SuperAdmin", "Tenant"));
 });
 
 // Add AutoMapper
@@ -108,6 +109,9 @@ builder.Services.AddScoped<ITenantService, TenantService>();
 // Add Property Service
 builder.Services.AddScoped<IPropertyService, PropertyService>();
 
+// Add Homepage Service
+builder.Services.AddScoped<IHomepageService, HomepageService>();
+
 // Add Tenant Link Service
 builder.Services.AddScoped<ITenantLinkService, TenantLinkService>();
 
@@ -122,9 +126,24 @@ builder.Services.AddScoped<IUsageHistoryService, UsageHistoryService>();
 
 // Register Meter Reading Service
 builder.Services.AddScoped<IMeterReadingService, MeterReadingService>();
-
+// Register Frontend Menu Service
+builder.Services.AddScoped<IFrontendMenuService, FrontendMenuService>();
 // Register Role Service
 builder.Services.AddSingleton<IRoleService, RoleService>();
+
+// Register Role Management Service
+builder.Services.AddScoped<IRoleManagementService, RoleManagementService>();
+
+// Register Navigation Service
+builder.Services.AddScoped<INavigationService, NavigationService>();
+
+// Add Saved Property Service
+builder.Services.AddScoped<ISavedPropertyService, SavedPropertyService>();
+
+// Permissions: discovery and seeding services
+builder.Services.AddScoped<IEndpointDiscoveryService, EndpointDiscoveryService>();
+builder.Services.AddScoped<ISuperAdminSeeder, SuperAdminSeeder>();
+builder.Services.AddScoped<ISyncService, SyncService>();
 
 // Configure CORS
 builder.Services.AddCors(options =>
@@ -133,9 +152,11 @@ builder.Services.AddCors(options =>
     {
         policy.WithOrigins(
                 "http://localhost:5173",  // Vite dev server
+                "http://localhost:5174",  // Vite dev (alternate)
                 "http://localhost:3000",  // React dev server
                 "http://localhost:4173",  // Vite preview
                 "https://localhost:5173", // HTTPS Vite
+                "https://localhost:5174", // HTTPS Vite (alternate)
                 "https://localhost:3000", // HTTPS React
                 "https://localhost:4173"  // HTTPS Vite preview
               )
@@ -221,6 +242,29 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
+// Load dynamic allowed roles from settings and merge into role service
+try
+{
+    using var scope = app.Services.CreateScope();
+    var settings = scope.ServiceProvider.GetRequiredService<ISettingsService>();
+    var roleService = scope.ServiceProvider.GetRequiredService<IRoleService>();
+    var extrasJson = settings.GetSettingAsync("roles.allowed", "System").GetAwaiter().GetResult();
+    if (!string.IsNullOrEmpty(extrasJson))
+    {
+        var extras = JsonSerializer.Deserialize<List<string>>(extrasJson) ?? new List<string>();
+        foreach (var r in extras)
+        {
+            if (!string.IsNullOrWhiteSpace(r))
+                roleService.AddAllowedRole(r.Trim());
+        }
+    }
+}
+catch (Exception ex)
+{
+    var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Startup");
+    logger.LogError(ex, "Failed to load dynamic allowed roles");
+}
+
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
@@ -263,6 +307,9 @@ app.UseMiddleware<AuditMiddleware>();
 // Use custom JWT middleware for additional token processing
 app.UseJwtMiddleware();
 
+// Enforce dynamic permissions (feature-flagged via settings)
+app.UseMiddleware<PermissionAuthorizationMiddleware>();
+
 app.UseAuthorization();
 
 app.MapControllers();
@@ -278,6 +325,13 @@ using (var scope = app.Services.CreateScope())
     var context = scope.ServiceProvider.GetRequiredService<GharKhojDbContext>();
     context.Database.Migrate();
     Log.Information("Applied pending database migrations");
+
+    // After migrations, sync endpoints and ensure SuperAdmin has full access
+    var discovery = scope.ServiceProvider.GetRequiredService<IEndpointDiscoveryService>();
+    await discovery.SyncEndpointsAsync();
+
+    var superSeeder = scope.ServiceProvider.GetRequiredService<ISuperAdminSeeder>();
+    await superSeeder.SeedAsync();
 }
 
 // Seed database in development environment

@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import DashboardLayout from '@/components/DashboardLayout';
 import RoleGuard from '@/components/RoleGuard';
 import PageHeader from '@/components/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -83,8 +82,8 @@ const UsageHistory = () => {
   const fetchProperties = async () => {
     try {
       // For Landlords, only show properties they own; Admins can see all
-      if (userRole === 'Landlord' && user?.id) {
-        const owned = await api.properties.getByOwner(user.id);
+      if (userRole === 'Landlord') {
+        const owned = await api.properties.getMine();
         setProperties(owned.map(p => ({ id: p.id, title: p.title })));
       } else {
         const resp = await api.properties.getAll(1, 100);
@@ -219,8 +218,7 @@ const UsageHistory = () => {
   };
 
   return (
-    <DashboardLayout>
-      <RoleGuard allowedRoles={['Admin', 'Landlord']}>
+    <RoleGuard allowedRoles={['Admin', 'Landlord']}>
       <div className="space-y-6">
         <PageHeader
           title="Usage History"
@@ -480,8 +478,7 @@ const UsageHistory = () => {
           </CardContent>
         </Card>
       </div>
-    </RoleGuard>
-    </DashboardLayout>
+      </RoleGuard>
   );
 };
 

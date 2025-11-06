@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import DashboardLayout from '@/components/DashboardLayout';
 import RoleGuard from '@/components/RoleGuard';
 import PageHeader from '@/components/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -54,6 +53,7 @@ const TenantManagement = () => {
   const { user, userRole: role } = useAuth();
   const userRole = role || 'tenant';
   const isLandlord = (userRole || '').toLowerCase() === 'landlord';
+  const isAdmin = (userRole || '').toLowerCase() === 'admin';
   const { toast } = useToast();
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [requests, setRequests] = useState<TenantRequest[]>([]);
@@ -142,10 +142,14 @@ const TenantManagement = () => {
 
   const fetchTenants = async () => {
     try {
-      const response = await api.tenants.getAll(currentPage, 10);
-      const data = Array.isArray(response.data) ? response.data : [];
-      // Normalize fields to match local Tenant interface
-      const normalized = data.map((t: any) => ({
+      // Tenants should not see the directory at all
+      if ((userRole || '').toLowerCase() === 'tenant') {
+        setTenants([]);
+        setTotalPages(1);
+        return;
+      }
+
+      const normalize = (t: any) => ({
         id: t.id ?? t.Id,
         name: t.name ?? t.Name ?? '',
         email: t.email ?? t.Email ?? '',
@@ -162,20 +166,49 @@ const TenantManagement = () => {
         security_deposit: t.securityDeposit ?? t.SecurityDeposit ?? 0,
         createdAt: t.createdAt ?? t.CreatedAt ?? '',
         updatedAt: t.updatedAt ?? t.UpdatedAt ?? '',
-      }));
-      setTenants(normalized);
-      setTotalPages(response.totalPages ?? 1);
+      });
+
+      if (isLandlord && user?.id) {
+        // Only load tenants for properties owned by the current user
+        const owned = await api.properties.getByOwner(user.id);
+        const propertyIds = (Array.isArray(owned) ? owned : []).map(p => p.id as string);
+        if (propertyIds.length === 0) {
+          setTenants([]);
+          setTotalPages(1);
+          return;
+        }
+        const lists = await Promise.all(
+          propertyIds.map(pid => api.tenants.getByProperty(pid).catch(() => []))
+        );
+        const flattened = ([] as any[]).concat(...lists);
+        setTenants(flattened.map(normalize));
+        // Aggregated list; treat as single page for now
+        setTotalPages(1);
+        return;
+      }
+
+      // Admins can see all tenants
+      if (isAdmin) {
+        const response = await api.tenants.getAll(currentPage, 10);
+        const data = Array.isArray(response.data) ? response.data : [];
+        setTenants(data.map(normalize));
+        setTotalPages(response.totalPages ?? 1);
+        return;
+      }
+
+      // Other roles: show none
+      setTenants([]);
+      setTotalPages(1);
     } catch (error) {
       console.error('Error fetching tenants:', error);
-      // Fallback to empty array if API fails
       setTenants([]);
     }
   };
 
   const fetchProperties = async () => {
     try {
-      if (user && isLandlord) {
-        const owned = await api.properties.getByOwner(user.id);
+      if (isLandlord) {
+        const owned = await api.properties.getMine();
         const list = Array.isArray(owned) ? owned : [];
         setProperties(list);
         if (list.length > 0) {
@@ -655,8 +688,7 @@ const TenantManagement = () => {
   const averageRent = totalTenants > 0 ? totalRevenue / totalTenants : 0;
 
   return (
-    <DashboardLayout>
-      <RoleGuard allowedRoles={['Admin', 'Landlord', 'Tenant']}>
+    <RoleGuard allowedRoles={['Admin', 'Landlord', 'Tenant']}>
         <div className="space-y-6">
         <PageHeader 
           title={userRole === 'tenant' ? 'My Requests' : 'Tenant Management'} 
@@ -1534,7 +1566,6 @@ const TenantManagement = () => {
         )}
       </div>
       </RoleGuard>
-    </DashboardLayout>
   );
 };
 
