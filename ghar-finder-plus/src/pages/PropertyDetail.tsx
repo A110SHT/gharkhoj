@@ -273,7 +273,7 @@ const PropertyDetail = () => {
                       {(() => {
                         const scope = String(property.rentalScope || 'full_house').toLowerCase();
                         const hasUnitsStructure = (property.floors || []).some(f => (f.units || []).length > 0);
-                        const isUnits = scope.startsWith('uni') || hasUnitsStructure;
+                        const isUnits = scope.startsWith('uni') || scope.includes('flat system') || hasUnitsStructure;
                         return (
                           <Badge variant="outline" className="capitalize">
                             {isUnits ? 'Units' : 'Full House'}
@@ -297,7 +297,7 @@ const PropertyDetail = () => {
                   {(() => {
                     const scope = String(property.rentalScope || 'full_house').toLowerCase();
                     const hasUnitsStructure = (property.floors || []).some(f => (f.units || []).length > 0);
-                    const isUnits = scope.startsWith('uni') || hasUnitsStructure;
+                    const isUnits = scope.startsWith('uni') || scope.includes('flat system') || hasUnitsStructure;
                     return !isUnits;
                   })() ? (
                     <>
@@ -351,7 +351,7 @@ const PropertyDetail = () => {
                   {(() => {
                     const scope = String(property.rentalScope || 'full_house').toLowerCase();
                     const hasUnitsStructure = (property.floors || []).some(f => (f.units || []).length > 0);
-                    const isUnits = scope.startsWith('uni') || hasUnitsStructure;
+                    const isUnits = scope.startsWith('uni') || scope.includes('flat system') || hasUnitsStructure;
                     return !isUnits;
                   })() ? (
                     <>
@@ -379,10 +379,13 @@ const PropertyDetail = () => {
                         <div className="text-2xl font-bold text-primary">
                           {(() => {
                             const rents = (property.floors || []).flatMap(f => (f.units || []).map(u => u.rent || 0)).filter(r => r > 0);
-                            if (rents.length === 0) return '—';
+                            const fmt = (v: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(v);
+                            if (rents.length === 0) {
+                              const fallback = typeof property.price === 'number' && property.price > 0 ? property.price : 0;
+                              return fallback > 0 ? fmt(fallback) : '—';
+                            }
                             const min = Math.min(...rents);
                             const max = Math.max(...rents);
-                            const fmt = (v: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(v);
                             return min === max ? fmt(min) : `${fmt(min)} – ${fmt(max)}`;
                           })()}
                         </div>
@@ -415,7 +418,7 @@ const PropertyDetail = () => {
                 {(() => {
                   const scope = String(property.rentalScope || 'full_house').toLowerCase();
                   const hasUnitsStructure = (property.floors || []).some(f => (f.units || []).length > 0);
-                  const isUnits = scope.startsWith('uni') || hasUnitsStructure;
+                  const isUnits = scope.startsWith('uni') || scope.includes('flat system') || hasUnitsStructure;
                   return isUnits;
                 })() && (
                   <div className="mb-6">

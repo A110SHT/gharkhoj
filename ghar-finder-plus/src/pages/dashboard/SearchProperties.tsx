@@ -109,8 +109,8 @@ const SearchProperties = () => {
   );
   const normalizeSelectedScope = (v: string): 'units' | 'full_house' => {
     const r = String(v).trim().toLowerCase();
-    const isUnits = /(unit|shared|room|studio|floor|commercial|office|shop)/i.test(r);
-    const isFull = /(full|entire|whole|house|apartment|flat|villa|bungalow)/i.test(r) || r === 'full_house';
+    const isUnits = /(unit|shared|room|studio|floor|commercial|office|shop|flat system)/i.test(r);
+    const isFull = /(full|entire|whole|house|apartment|flat|villa|bungalow)/i.test(r) && !r.includes('flat system') || r === 'full_house';
     return isUnits ? 'units' : 'full_house';
   };
 
