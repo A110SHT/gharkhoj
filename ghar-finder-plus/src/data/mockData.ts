@@ -1,4 +1,4 @@
-// Mock data for properties
+// Mock data for properties kkekekekek
 export const MOCK_PROPERTIES = [
   {
     id: '1',
