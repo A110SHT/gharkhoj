@@ -145,6 +145,7 @@ export const MOCK_INVOICES = [
   }
 ];
 
+
 // Mock data for payments
 export const MOCK_PAYMENTS = [
   {
