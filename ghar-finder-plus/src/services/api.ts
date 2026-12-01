@@ -38,18 +38,58 @@ const isRecordOfStringArray = (obj: any): obj is Record<string, string[]> => {
 };
 
 const normalizeDropdowns = (raw: any): DropdownLists => {
-  const groups: Record<string, string[]> = isRecordOfStringArray(raw?.groups)
-    ? raw.groups
-    : {
-        'Property Types': Array.isArray(raw?.propertyTypes) ? raw.propertyTypes : [],
-        'Rental Scopes': Array.isArray(raw?.rentalScopes) ? raw.rentalScopes : [],
-        'Amenities': Array.isArray(raw?.amenities) ? raw.amenities : [],
-      };
+  // Unwrap common API envelope shapes first
+  const src = raw?.data ?? raw?.result?.data ?? raw;
+
+  // Support both camelCase and PascalCase keys from backend
+  const rawGroups = isRecordOfStringArray(src?.groups)
+    ? src.groups
+    : isRecordOfStringArray(src?.Groups)
+    ? src.Groups
+    : undefined;
+
+  const groups: Record<string, string[]> = rawGroups ?? {
+    'Property Types': Array.isArray(src?.propertyTypes)
+      ? src.propertyTypes
+      : Array.isArray(src?.PropertyTypes)
+      ? src.PropertyTypes
+      : [],
+    'Rental Scopes': Array.isArray(src?.rentalScopes)
+      ? src.rentalScopes
+      : Array.isArray(src?.RentalScopes)
+      ? src.RentalScopes
+      : [],
+    'Amenities': Array.isArray(src?.amenities)
+      ? src.amenities
+      : Array.isArray(src?.Amenities)
+      ? src.Amenities
+      : [],
+  };
+
+  // Derive explicit arrays from groups when envelope uses only groups
+  const propertyTypes = Array.isArray(src?.propertyTypes)
+    ? src.propertyTypes
+    : Array.isArray(src?.PropertyTypes)
+    ? src.PropertyTypes
+    : groups['Property Types'];
+
+  const rentalScopes = Array.isArray(src?.rentalScopes)
+    ? src.rentalScopes
+    : Array.isArray(src?.RentalScopes)
+    ? src.RentalScopes
+    : groups['Rental Scopes'];
+
+  const amenities = Array.isArray(src?.amenities)
+    ? src.amenities
+    : Array.isArray(src?.Amenities)
+    ? src.Amenities
+    : groups['Amenities'];
+
   return {
     groups,
-    propertyTypes: Array.isArray(raw?.propertyTypes) ? raw.propertyTypes : undefined,
-    rentalScopes: Array.isArray(raw?.rentalScopes) ? raw.rentalScopes : undefined,
-    amenities: Array.isArray(raw?.amenities) ? raw.amenities : undefined,
+    propertyTypes,
+    rentalScopes,
+    amenities,
   };
 };
 
@@ -992,6 +1032,84 @@ const homepageHelpers = {
     }
     return result;
   },
+  // Homepage Settings contracts
+  getSettings: async (): Promise<{
+    banner: {
+      mediaType: 'image' | 'video';
+      url: string;
+      title?: string;
+      subtitle?: string;
+      ctaLabel?: string;
+      ctaUrl?: string;
+    };
+    popularAreas: string[];
+    propertyTiles: Array<{
+      typeKey: string;
+      label?: string;
+      showCount: boolean;
+      imageUrl?: string;
+    }>;
+  }> => {
+    const res = await withRetry(() => fetch(`${API_BASE_URL}/Homepage/settings`, {
+      headers: createHeaders(true),
+    }));
+    // Backend returns bare DTO on success via ApiResponse.CreateResult; on failure, an { error } object.
+    // Also support optional envelopes like { success, data } when present.
+    const rawAny: any = await handleResponse<any>(res);
+    if (rawAny && typeof rawAny === 'object' && 'error' in rawAny && rawAny.error) {
+      throw new Error(String(rawAny.error));
+    }
+    const raw = (rawAny?.data ?? rawAny?.result?.data ?? rawAny) || {};
+    // Normalize shape with defaults
+    return {
+      banner: {
+        mediaType: raw?.banner?.mediaType === 'video' ? 'video' : 'image',
+        url: raw?.banner?.url || '/placeholder.svg',
+        title: raw?.banner?.title || 'Find Your Perfect Home',
+        subtitle: raw?.banner?.subtitle || 'Browse curated listings from trusted owners and agencies',
+        ctaLabel: raw?.banner?.ctaLabel || 'Browse Properties',
+        ctaUrl: raw?.banner?.ctaUrl || '/properties',
+      },
+      popularAreas: Array.isArray(raw?.popularAreas) ? raw.popularAreas.slice(0, 16) : [],
+      propertyTiles: Array.isArray(raw?.propertyTiles) ? raw.propertyTiles.slice(0, 16).map((t: any) => ({
+        typeKey: String(t?.typeKey || '').trim(),
+        label: String(t?.label || '').trim() || undefined,
+        showCount: Boolean(t?.showCount),
+        imageUrl: t?.imageUrl ? String(t.imageUrl) : undefined,
+      })) : [],
+    };
+  },
+
+  updateSettings: async (payload: {
+    banner: {
+      mediaType: 'image' | 'video';
+      url: string;
+      title?: string;
+      subtitle?: string;
+      ctaLabel?: string;
+      ctaUrl?: string;
+    };
+    popularAreas: string[];
+    propertyTiles: Array<{
+      typeKey: string;
+      label?: string;
+      showCount: boolean;
+      imageUrl?: string;
+    }>;
+  }): Promise<{ message: string }> => {
+    const res = await withRetry(() => fetch(`${API_BASE_URL}/Homepage/settings`, {
+      method: 'PUT',
+      headers: createHeaders(true),
+      body: JSON.stringify(payload),
+    }));
+    // Accept both bare { message } and envelope shapes; surface API error if present
+    const raw: any = await handleResponse<any>(res);
+    if (raw && typeof raw === 'object' && 'error' in raw && raw.error) {
+      throw new Error(String(raw.error) || 'Failed to update homepage settings');
+    }
+    const message = raw?.message || raw?.data?.message || 'Homepage settings updated';
+    return { message };
+  },
 };
 
 const tenantsApi = {
@@ -1558,7 +1676,13 @@ export const api = {
     // Dropdown lists management (admin) with TTL cache and in-flight dedupe
     getDropdowns: async (): Promise<DropdownLists> => {
       const now = Date.now();
-      const withinTtl = dropdownsCache && now - dropdownsCacheAt < DROPDOWNS_TTL_MS;
+      const cacheHasData = !!dropdownsCache && (
+        (dropdownsCache.propertyTypes?.length ?? 0) > 0 ||
+        (dropdownsCache.rentalScopes?.length ?? 0) > 0 ||
+        (dropdownsCache.amenities?.length ?? 0) > 0 ||
+        Object.values(dropdownsCache.groups || {}).some((arr) => Array.isArray(arr) && arr.length > 0)
+      );
+      const withinTtl = dropdownsCache && cacheHasData && now - dropdownsCacheAt < DROPDOWNS_TTL_MS;
       if (withinTtl) return dropdownsCache!;
 
       if (dropdownsInflight) {
@@ -1594,7 +1718,11 @@ export const api = {
         headers: createHeaders(true),
         body: JSON.stringify({ groups: payload.groups }),
       });
-      return handleResponse(res);
+      const result = await handleResponse<{ message: string }>(res);
+      // Invalidate cache so fresh lists are fetched on next call
+      dropdownsCache = null;
+      dropdownsCacheAt = 0;
+      return result;
     },
   },
   savedProperties: {

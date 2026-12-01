@@ -15,7 +15,7 @@ type AreaItem = {
   trending?: boolean;
 };
 
-const PopularAreas = () => {
+const PopularAreas: React.FC<{ areas?: string[] }> = ({ areas: propsAreas }) => {
   const [areas, setAreas] = useState<AreaItem[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -34,8 +34,10 @@ const PopularAreas = () => {
       try {
         setLoading(true);
         const dd = await api.settings.getDropdowns();
-        const fromSettings = dd?.groups?.['Popular Areas'] || dd?.groups?.['Areas'] || dd?.groups?.['Cities'] || [];
-        const seeds = (fromSettings.length ? fromSettings.map((n: string) => ({ name: n })) : fallbackAreas).slice(0, 6);
+        const provided = Array.isArray(propsAreas) && propsAreas.length > 0 ? propsAreas : undefined;
+        const groupBased = dd?.groups?.['Popular Areas'] || dd?.groups?.['Areas'] || dd?.groups?.['Cities'] || [];
+        const base = provided || groupBased;
+        const seeds = (base.length ? base.map((n: string) => ({ name: n })) : fallbackAreas).slice(0, 6);
 
         const pickImage = (n: string) => {
           const k = n.toLowerCase();
@@ -51,11 +53,18 @@ const PopularAreas = () => {
         const summary = await api.home.getSummary();
         const names = seeds.map((s: any) => String(s.name || ''));
         const counts = summary?.areas ?? {};
+        const getCount = (key: string) => {
+          const k = String(key || '').trim();
+          const direct = counts?.[k];
+          if (typeof direct === 'number') return Number(direct);
+          const matchKey = Object.keys(counts || {}).find(x => x.trim().toLowerCase() === k.toLowerCase());
+          return Number(counts?.[matchKey || ''] ?? 0);
+        };
         const results: AreaItem[] = seeds.map((seed: any) => {
           const name = String(seed.name || '');
           const city = seed.city as string | undefined;
           const img = seed.image as string | undefined;
-          const count = Number(counts?.[name] ?? 0);
+          const count = getCount(name);
           return { name, city, properties: count, image: img || pickImage(name) };
         });
 
@@ -81,7 +90,7 @@ const PopularAreas = () => {
     };
     defer(load);
     return () => { active = false; };
-  }, [fallbackAreas]);
+  }, [fallbackAreas, propsAreas]);
 
   return (
     <section className="py-16 bg-secondary/30">

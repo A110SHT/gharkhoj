@@ -69,3 +69,33 @@ This project uses Supabase as the backend database. Make sure to:
 1. Set up your Supabase project
 2. Configure environment variables
 3. Run the database migrations located in the `supabase/migrations` folder
+
+## Backend API and Testing
+
+The backend API lives in the `backend/` folder and is built with ASP.NET Core. It includes a comprehensive test suite under `backend.Tests/`.
+
+### Testing environment
+
+- A dedicated Testing environment config is available at <mcfile name="appsettings.Testing.json" path="backend/appsettings.Testing.json"></mcfile>.
+- This config sets `SkipStartupTasks=true`, which instructs the application to skip DB migrations, seeding, and disables DB-dependent middlewares during tests, ensuring fast and deterministic test runs even without a database.
+- The test harness automatically sets the environment to `Testing` via <mcfile name="CustomWebApplicationFactory.cs" path="backend.Tests/Infrastructure/CustomWebApplicationFactory.cs"></mcfile>, so no extra setup is required when running `dotnet test`.
+
+Key runtime behavior:
+
+- When `SkipStartupTasks` is true, the application avoids running heavy startup work and wraps custom middlewares to prevent DB access. See <mcfile name="Program.cs" path="backend/Program.cs"></mcfile> for how this flag is read and applied.
+- Tests replace the EF Core `DbContext` with an InMemory provider, so no external DB is needed.
+
+### How to run tests
+
+```
+dotnet restore backend.Tests/backend.Tests.csproj
+dotnet test backend.Tests/backend.Tests.csproj -v minimal
+```
+
+The test suite should pass without requiring a database.
+
+### Notes for contributors
+
+- Keep controllers thin and put business logic in the service layer.
+- Do not add `[Authorize(Policy = "*")]` attributes to controllers; use `[Authorize]` only.
+- If you add new DB-dependent middleware or startup tasks, ensure they are guarded behind `SkipStartupTasks` so tests remain database-independent.

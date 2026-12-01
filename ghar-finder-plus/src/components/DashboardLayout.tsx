@@ -174,6 +174,15 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
     sortOrder: 999,
     icon: 'Settings',
     children: []
+  }, {
+    id: 'static-homepage-settings',
+    key: 'Homepage Settings',
+    displayName: 'Homepage Settings',
+    path: '/dashboard/homepage-settings',
+    type: 'Page',
+    sortOrder: 1000,
+    icon: 'Settings',
+    children: []
   }] : [];
   const effectiveMenu = [...effectiveMenuDynamic, ...extras];
 
@@ -258,7 +267,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
               >
                 {/* Show icon only for top-level items */}
                 {level === 0 ? <Icon className="mr-3 h-4 w-4" /> : null}
-                {label}
+                {label} 
               </Link>
             ) : (
               <button

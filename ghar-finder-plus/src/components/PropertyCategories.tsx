@@ -21,7 +21,7 @@ type CategoryItem = {
   link: string;
 };
 
-const PropertyCategories = () => {
+const PropertyCategories: React.FC<{ tiles?: Array<{ typeKey: string; label?: string; showCount: boolean; imageUrl?: string }> }> = ({ tiles }) => {
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
 
@@ -31,8 +31,9 @@ const PropertyCategories = () => {
       try {
         setLoading(true);
         const dd = await api.settings.getDropdowns();
+        const fromSettings = Array.isArray(tiles) && tiles.length > 0 ? tiles : undefined;
         const typesRaw = (dd?.propertyTypes ?? dd?.groups?.['Property Types'] ?? []) as string[];
-        const types = (typesRaw && typesRaw.length > 0 ? typesRaw : ['Room', 'Apartment', 'House']).slice(0, 3);
+        const types = (!fromSettings && typesRaw && typesRaw.length > 0 ? typesRaw : ['Room', 'Apartment', 'House']).slice(0, 3);
 
         const imageForType = (t: string) => {
           const k = String(t).toLowerCase();
@@ -52,15 +53,38 @@ const PropertyCategories = () => {
 
         const summary = await api.home.getSummary();
         const typeCounts = summary?.types ?? {};
-        const results = types.map((t) => ({
-          id: t.toLowerCase().replace(/\s+/g, '-'),
-          title: t,
-          description: `Browse ${t.toLowerCase()} listings from trusted owners and agencies`,
-          icon: iconForType(t),
-          count: Number(typeCounts?.[t] ?? 0),
-          image: imageForType(t),
-          link: `/properties?propertyTypes=${encodeURIComponent(t)}`,
-        } as CategoryItem));
+        const getCount = (key: string) => {
+          const k = String(key || '').trim();
+          const direct = typeCounts?.[k];
+          if (typeof direct === 'number') return Number(direct);
+          const matchKey = Object.keys(typeCounts || {}).find(x => x.trim().toLowerCase() === k.toLowerCase());
+          return Number(typeCounts?.[matchKey || ''] ?? 0);
+        };
+        const results: CategoryItem[] = fromSettings ? (
+          fromSettings.slice(0, 3).map((tile) => {
+            const t = String(tile.typeKey || '').trim() || 'Type';
+            const title = String(tile.label || t);
+            return {
+              id: t.toLowerCase().replace(/\s+/g, '-'),
+              title,
+              description: `Browse ${title.toLowerCase()} listings from trusted owners and agencies`,
+              icon: iconForType(t),
+              count: tile.showCount ? getCount(t) : 0,
+              image: tile.imageUrl || imageForType(t),
+              link: `/properties?propertyTypes=${encodeURIComponent(t)}`,
+            } as CategoryItem;
+          })
+        ) : (
+          types.map((t) => ({
+            id: t.toLowerCase().replace(/\s+/g, '-'),
+            title: t,
+            description: `Browse ${t.toLowerCase()} listings from trusted owners and agencies`,
+            icon: iconForType(t),
+            count: getCount(t),
+            image: imageForType(t),
+            link: `/properties?propertyTypes=${encodeURIComponent(t)}`,
+          } as CategoryItem))
+        );
 
         if (!active) return;
         setCategories(results);
@@ -110,7 +134,7 @@ const PropertyCategories = () => {
     };
     defer(fetchCategories);
     return () => { active = false; };
-  }, []);
+  }, [tiles]);
 
   return (
     <section className="py-16 bg-background">

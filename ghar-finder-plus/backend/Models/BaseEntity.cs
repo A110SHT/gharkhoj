@@ -13,7 +13,7 @@ namespace GharKhoj.Api.Models
 
         // Audit timestamps
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-        public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+        public DateTime UpdatedAt { get; set; }
         public DateTime? DeletedOn { get; set; }
         // Audit actors (User Ids)
         public Guid? CreatedBy { get; set; }

@@ -50,6 +50,7 @@ import MenuEndpointMapping from "./pages/dashboard/MenuEndpointMapping";
 import Permission from "./pages/dashboard/Permission";
 import DropdownLists from "./pages/dashboard/DropdownLists";
 import CheckPermission from "./pages/dashboard/CheckPermission";
+import HomepageSettings from "./pages/dashboard/HomepageSettings";
 
 const queryClient = new QueryClient();
 
@@ -115,6 +116,7 @@ const App = () => (
               <Route path="permissions" element={<Permission />} />
               <Route path="check-permission" element={<CheckPermission />} />
               <Route path="dropdown-lists" element={<DropdownLists />} />
+              <Route path="homepage-settings" element={<HomepageSettings />} />
             </Route>
 
             {/* Alias route for typo path: /dashboared/my-properties */}

@@ -20,7 +20,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
   };
 
   const adminMenuItems = [
-    { name: 'Dashboard', path: '/dashboard', icon: Home },
+    { name: 'Dashboardddddddd', path: '/dashboard', icon: Home },
     { name: 'All Properties', path: '/dashboard/property-management', icon: Building2 },
     { name: 'All Tenants', path: '/dashboard/tenant-management', icon: User },
     { name: 'User Management', path: '/dashboard/user-management', icon: Shield },
@@ -31,6 +31,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
     { name: 'Profile', path: '/dashboard/profile', icon: User },
     { name: 'Settings', path: '/dashboard/settings', icon: Settings },
     { name: 'App Settings', path: '/dashboard/app-settings', icon: Settings },
+    { name: 'Homepage Settings', path: '/dashboard/homepage-settings', icon: Settings },
   ];
 
   const ownerMenuItems = [

@@ -32,6 +32,10 @@ builder.Services.AddControllers(options =>
     options.Filters.Add<ValidationFilter>();
 });
 
+// Add application caching (backed by IMemoryCache for now, swappable to Redis later)
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<ICacheService, MemoryCacheService>();
+
 // Add background services
 builder.Services.AddHostedService<BackgroundCleanupService>();
 
@@ -242,6 +246,9 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
+// Read test-friendly flag to optionally skip heavy startup tasks like EF migrations and seeding
+var skipStartupTasks = builder.Configuration.GetValue<bool>("SkipStartupTasks");
+
 // Load dynamic allowed roles from settings and merge into role service
 try
 {
@@ -302,13 +309,22 @@ app.UseMiddleware<RateLimitingMiddleware>();
 app.UseAuthentication();
 
 // Use audit middleware for comprehensive logging
-app.UseMiddleware<AuditMiddleware>();
+if (!skipStartupTasks)
+{
+    app.UseMiddleware<AuditMiddleware>();
+}
 
 // Use custom JWT middleware for additional token processing
-app.UseJwtMiddleware();
+if (!skipStartupTasks)
+{
+    app.UseJwtMiddleware();
+}
 
 // Enforce dynamic permissions (feature-flagged via settings)
-app.UseMiddleware<PermissionAuthorizationMiddleware>();
+if (!skipStartupTasks)
+{
+    app.UseMiddleware<PermissionAuthorizationMiddleware>();
+}
 
 app.UseAuthorization();
 
@@ -319,23 +335,26 @@ app.MapGet("/health", () => Results.Ok(new { status = "healthy", timestamp = Dat
     .WithName("HealthCheck")
     .WithOpenApi();
 
-// Apply pending EF Core migrations at startup (all environments)
-using (var scope = app.Services.CreateScope())
+// Apply pending EF Core migrations at startup unless explicitly skipped (e.g., in tests)
+if (!skipStartupTasks)
 {
-    var context = scope.ServiceProvider.GetRequiredService<GharKhojDbContext>();
-    context.Database.Migrate();
-    Log.Information("Applied pending database migrations");
+    using (var scope = app.Services.CreateScope())
+    {
+        var context = scope.ServiceProvider.GetRequiredService<GharKhojDbContext>();
+        context.Database.Migrate();
+        Log.Information("Applied pending database migrations");
 
-    // After migrations, sync endpoints and ensure SuperAdmin has full access
-    var discovery = scope.ServiceProvider.GetRequiredService<IEndpointDiscoveryService>();
-    await discovery.SyncEndpointsAsync();
+        // After migrations, sync endpoints and ensure SuperAdmin has full access
+        var discovery = scope.ServiceProvider.GetRequiredService<IEndpointDiscoveryService>();
+        await discovery.SyncEndpointsAsync();
 
-    var superSeeder = scope.ServiceProvider.GetRequiredService<ISuperAdminSeeder>();
-    await superSeeder.SeedAsync();
+        var superSeeder = scope.ServiceProvider.GetRequiredService<ISuperAdminSeeder>();
+        await superSeeder.SeedAsync();
+    }
 }
 
 // Seed database in development environment
-if (app.Environment.IsDevelopment())
+if (app.Environment.IsDevelopment() && !skipStartupTasks)
 {
     using (var scope = app.Services.CreateScope())
     {
@@ -359,3 +378,6 @@ finally
 {
     Log.CloseAndFlush();
 }
+
+// Make Program accessible to test host for WebApplicationFactory
+public partial class Program { }
