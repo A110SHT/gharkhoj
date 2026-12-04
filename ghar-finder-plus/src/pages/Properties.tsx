@@ -240,12 +240,12 @@ const Properties = () => {
         const inferIsUnits = (p: Property) => {
           const scope = String(p.rentalScope || 'full_house').toLowerCase();
           const hasUnitsStructure = (p.floors || []).some(f => (f.units || []).length > 0);
-          return scope.startsWith('uni') || hasUnitsStructure;
+          return scope.startsWith('uni') || scope.includes('flat system') || hasUnitsStructure;
         };
         const normalizeSelectedScope = (v: string): 'units' | 'full_house' => {
           const r = String(v).trim().toLowerCase();
-          const isUnits = /(unit|shared|room|studio|floor|commercial|office|shop)/i.test(r);
-          const isFull = /(full|entire|whole|house|apartment|flat|villa|bungalow)/i.test(r) || r === 'full_house';
+          const isUnits = /(unit|shared|room|studio|floor|commercial|office|shop|flat system)/i.test(r);
+          const isFull = /(full|entire|whole|house|apartment|flat|villa|bungalow)/i.test(r) && !r.includes('flat system') || r === 'full_house';
           return isUnits ? 'units' : 'full_house';
         };
         const matchesRentalScope = (p: Property) => {
@@ -468,13 +468,24 @@ const Properties = () => {
             {(() => {
               const scope = String(property.rentalScope || 'full_house').toLowerCase();
               const hasUnitsStructure = (property.floors || []).some(f => (f.units || []).length > 0);
-              const isUnits = scope.startsWith('uni') || hasUnitsStructure;
+              const isUnits = scope.startsWith('uni') || scope.includes('flat system') || hasUnitsStructure;
               const rents = (property.floors || [])
                 .flatMap(f => (f.units || []).map(u => typeof u.rent === 'number' ? u.rent : 0))
                 .filter(r => r > 0);
               const fmt = (v: number) => new Intl.NumberFormat('en-IN').format(Math.round(v));
               if (isUnits) {
                 if (rents.length === 0) {
+                  const fallback = typeof property.price === 'number' && property.price > 0 ? property.price : 0;
+                  if (fallback > 0) {
+                    return (
+                      <>
+                        <div className="text-xs text-muted-foreground">Monthly Rent</div>
+                        <span className="text-2xl font-bold text-primary">
+                          ₹{fmt(fallback)}
+                        </span>
+                      </>
+                    );
+                  }
                   return (
                     <>
                       <div className="text-xs text-muted-foreground">Unit Rent</div>

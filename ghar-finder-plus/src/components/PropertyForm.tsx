@@ -181,7 +181,7 @@ const PropertyForm: React.FC<PropertyFormProps> = ({ mode, initialValues, onSubm
     if (t === 'full_house' || t === 'full house' || t === 'house' || t === 'entire place') return 'full_house';
     if (t === 'units' || t === 'unit') return 'units';
     // Heuristics: treat common granular scopes as units
-    if (/(unit|room|shared|office|commercial|floor|space)/i.test(s)) return 'units';
+    if (/(unit|room|shared|office|commercial|floor|space|flat system)/i.test(s)) return 'units';
     return 'full_house';
   };
 
